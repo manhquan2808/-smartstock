@@ -29,6 +29,12 @@
     <openpdf.version>2.0.3</openpdf.version>
     <!-- Mac dinh chay test tren H2; dat "mysql" de chay tren MySQL that -->
     <testDb>h2</testDb>
+    <!-- Giá trị mặc định rỗng để @{argLine} của surefire không lỗi khi JaCoCo chưa gắn agent -->
+    <argLine></argLine>
+    <jacoco.version>0.8.12</jacoco.version>
+    <!-- Ngưỡng phủ test cho lõi kho. Đặt true để chặn build khi dưới ngưỡng -->
+    <jacoco.minLineCoverage>0.80</jacoco.minLineCoverage>
+    <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
   </properties>
 
   <dependencies>
@@ -215,7 +221,7 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <argLine>-Xmx512m -Duser.timezone=Asia/Ho_Chi_Minh -Dfile.encoding=UTF-8</argLine>
+          <argLine>@{argLine} -Xmx512m -Duser.timezone=Asia/Ho_Chi_Minh -Dfile.encoding=UTF-8</argLine>
           <systemPropertyVariables>
             <!--
               Chuyen tiep tham so -DtestDb sang JVM con cua surefire.
@@ -226,6 +232,50 @@
             <testDb>${testDb}</testDb>
           </systemPropertyVariables>
         </configuration>
+      </plugin>
+      <!-- Đo độ phủ test. Ngưỡng áp cho lõi nghiệp vụ kho; mặc định chỉ cảnh báo (jacoco.haltOnFailure=false) -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco.version}</version>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals><goal>prepare-agent</goal></goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>test</phase>
+            <goals><goal>report</goal></goals>
+          </execution>
+          <execution>
+            <id>check</id>
+            <phase>verify</phase>
+            <goals><goal>check</goal></goals>
+            <configuration>
+              <haltOnFailure>${jacoco.haltOnFailure}</haltOnFailure>
+              <includes>
+                <include>com/smartstock/inventory/**</include>
+                <include>com/smartstock/receipt/**</include>
+                <include>com/smartstock/issue/**</include>
+                <include>com/smartstock/stocktake/**</include>
+                <include>com/smartstock/document/**</include>
+              </includes>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>${jacoco.minLineCoverage}</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>
