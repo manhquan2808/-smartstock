@@ -1,0 +1,6 @@
+# Thư viện riêng của script chụp ảnh
+node_modules/
+
+# Ảnh trong img/ ĐƯỢC commit: tài liệu HUONG_DAN_SU_DUNG.md nhúng trực tiếp
+# các ảnh này, nếu không commit thì người clone về sẽ thấy tài liệu vỡ ảnh.
+# Chạy "npm run capture" để tạo lại khi giao diện thay đổi.

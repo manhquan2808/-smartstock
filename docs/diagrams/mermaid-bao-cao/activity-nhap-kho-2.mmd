@@ -1,0 +1,29 @@
+%% Hoat dong nhap kho - phan 2: duyet phieu va ghi so kho
+flowchart TB
+    prev(["Từ phần 1: phiếu ở trạng thái PENDING"]) --> a8["Quản lý: mở phiếu, xem chi tiết"]
+    a8 --> d5{"Quyết định"}
+    d5 -->|"Từ chối"| a9["Nhập lý do từ chối"]
+    a9 --> a10["Chuyển sang REJECTED,<br/>thông báo người lập"]
+    a10 --> stop2(["Kết thúc - nhân viên sửa và gửi lại"])
+    d5 -->|"Duyệt"| tx
+
+    subgraph tx["Trong MỘT giao dịch cơ sở dữ liệu (@Transactional)"]
+        direction TB
+        t1["Sắp dòng hàng theo product_id tăng dần<br/>(chống deadlock)"]
+        t1 --> t2["Khóa dòng tồn: SELECT ... FOR UPDATE"]
+        t2 --> t3["Tính giá vốn bình quân gia quyền:<br/>(tồn cũ x giá vốn cũ + SL nhập x đơn giá)<br/>/ (tồn cũ + SL nhập)"]
+        t3 --> t4["Cộng tồn kho, cập nhật giá vốn"]
+        t4 --> t5["INSERT stock_transactions<br/>type=RECEIPT, balance_after"]
+        t5 --> t6["Chuyển phiếu sang COMPLETED,<br/>ghi người duyệt và thời điểm"]
+    end
+
+    tx --> a11["Commit: tồn, giá vốn, sổ giao dịch,<br/>trạng thái phiếu cùng thay đổi"]
+    a11 --> a12["Thông báo người lập: 'Phiếu đã được duyệt'"]
+    a12 --> d6{"Tồn sau nhập vẫn<br/><= mức tối thiểu?"}
+    d6 -->|Có| a13["Giữ cảnh báo tồn thấp"]
+    d6 -->|Không| a14["Xóa cảnh báo tồn thấp nếu có"]
+    a13 --> stop3(["Kết thúc"])
+    a14 --> stop3
+
+    classDef nxt fill:#dbeafe,stroke:#1d4ed8;
+    class prev nxt;

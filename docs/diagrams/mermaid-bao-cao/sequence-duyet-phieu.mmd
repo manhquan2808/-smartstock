@@ -1,0 +1,35 @@
+%% Sequence - Duyet phieu nhap va ghi so kho (phan 2)
+sequenceDiagram
+    autonumber
+    actor Manager as Quản lý kho
+    participant UI as React
+    participant Ctrl as StockReceipt<br/>Controller
+    participant Svc as StockReceipt<br/>Service
+    participant Inv as Inventory<br/>Service
+    participant DB as MySQL
+    participant Noti as Document<br/>Notifier
+
+    Note over Manager: Nhận thông báo SSE,<br/>chuông nhảy số
+    Manager->>UI: Bấm "Duyệt"
+    UI->>Ctrl: PUT /api/stock-receipts/{id}/approve
+    Ctrl->>Svc: approve(id)
+    Svc->>Svc: requireApprovalRight()<br/>+ status == PENDING
+    Note right of Svc: Phải là ADMIN/MANAGER<br/>và được gán kho
+    Svc->>Inv: applyReceipt(movements)
+    Inv->>Inv: sortByProductId()
+    Note right of Inv: Chống deadlock:<br/>khóa cùng thứ tự
+    loop với mỗi dòng hàng
+        Inv->>DB: SELECT ... FOR UPDATE
+        DB-->>Inv: dòng tồn (đã khóa)
+        Inv->>Inv: calculateWeightedAverageCost()
+        Inv->>DB: UPDATE inventories
+        Inv->>DB: INSERT stock_transactions
+    end
+    Inv-->>Svc: danh sách giao dịch
+    Svc->>DB: UPDATE stock_receipts<br/>(COMPLETED)
+    Note right of DB: Commit: tồn, giá vốn, sổ<br/>và trạng thái cùng đổi.<br/>Lỗi -> rollback toàn bộ
+    Svc->>Noti: notifyCreator()
+    Svc->>Noti: checkLowStockAfterChange()
+    Svc-->>Ctrl: DocumentDetailResponse
+    Ctrl-->>UI: 200 OK
+    UI-->>Manager: "Đã duyệt phiếu.<br/>Tồn kho đã cập nhật."

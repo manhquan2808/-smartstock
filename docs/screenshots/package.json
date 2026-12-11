@@ -1,0 +1,16 @@
+{
+  "name": "smartstock-screenshots",
+  "private": true,
+  "type": "module",
+  "description": "Script chụp ảnh màn hình SmartStock cho tài liệu và báo cáo",
+  "scripts": {
+    "capture": "tsx capture.ts",
+    "postinstall": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "playwright": "^1.48.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

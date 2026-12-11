@@ -1,0 +1,60 @@
+@startuml use-case-chi-tiet-xuat-kho
+' Sơ đồ use case chi tiết - phân hệ XUẤT KHO
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+left to right direction
+title Use case chi tiết - Phân hệ xuất kho
+
+actor "Nhân viên kho" as staff
+actor "Quản lý kho" as manager
+
+rectangle "Phân hệ xuất kho" {
+  usecase "Lập phiếu xuất" as create
+  usecase "Chọn loại phiếu\n(bán / trả NCC /\nnội bộ / hủy)" as type
+  usecase "Thêm dòng hàng" as addLine
+  usecase "Quét mã vạch" as scan
+  usecase "Kiểm tra tồn\n(cảnh báo)" as checkWarn
+  usecase "Gửi duyệt" as submit
+  usecase "Kiểm tra tồn\n(chặn)" as checkBlock
+  usecase "Duyệt phiếu" as approve
+  usecase "Kiểm tra tồn\ntrên dòng đã khóa" as checkFinal
+  usecase "Trừ tồn kho" as subStock
+  usecase "Ghi giá vốn\ntại thời điểm xuất" as recordCost
+  usecase "Từ chối phiếu" as reject
+  usecase "Hủy phiếu hoàn tất" as cancel
+  usecase "In phiếu PDF" as print
+}
+
+staff --> create
+staff --> submit
+staff --> print
+manager --> approve
+manager --> reject
+manager --> cancel
+
+create ..> type : <<include>>
+create ..> addLine : <<include>>
+create ..> checkWarn : <<include>>
+addLine ..> scan : <<extend>>
+submit ..> checkBlock : <<include>>
+approve ..> checkFinal : <<include>>
+approve ..> subStock : <<include>>
+approve ..> recordCost : <<include>>
+
+note right of checkWarn
+  Lần 1: chỉ CẢNH BÁO,
+  vẫn lưu được phiếu nháp
+end note
+
+note right of checkBlock
+  Lần 2: CHẶN khi gửi duyệt
+end note
+
+note right of checkFinal
+  Lần 3: CHẶN, có tính quyết định.
+  Diễn ra sau khi khóa dòng tồn nên
+  hai phiếu đồng thời không thể
+  cùng trừ trên số tồn đã cũ
+end note
+@enduml

@@ -1,0 +1,34 @@
+%% Sequence - Lap phieu nhap va gui duyet (phan 1)
+sequenceDiagram
+    autonumber
+    actor Staff as Nhân viên kho
+    participant UI as React<br/>(DocumentFormPage)
+    participant Ctrl as StockReceipt<br/>Controller
+    participant Svc as StockReceipt<br/>Service
+    participant Seq as DocumentSequence<br/>Service
+    participant DB as MySQL
+    participant Noti as Document<br/>Notifier
+    participant Mail as MailService<br/>(@Async)
+
+    Staff->>UI: Điền phiếu, bấm "Lưu và gửi duyệt"
+    UI->>Ctrl: POST /api/stock-receipts?submit=true
+    Ctrl->>Ctrl: @Valid kiểm tra DTO
+    Ctrl->>Svc: create(request, submit=true)
+    Svc->>Svc: requireAccess(warehouseId)
+    Note right of Svc: Kiểm tra người dùng<br/>được gán kho này
+    Svc->>Svc: validatePartnerAndReason()
+    Svc->>Seq: nextCode("PN", documentDate)
+    Seq->>DB: SELECT ... FOR UPDATE
+    DB-->>Seq: last_number = 12
+    Seq->>DB: UPDATE last_number = 13
+    Seq-->>Svc: "PN-20261101-013"
+    Note right of Seq: Giao dịch RIÊNG<br/>(REQUIRES_NEW)
+    Svc->>DB: INSERT stock_receipts<br/>+ stock_receipt_items
+    Svc->>DB: UPDATE status = PENDING
+    Svc->>Noti: notifyPendingApproval()
+    Noti->>DB: INSERT notifications
+    Noti->>Mail: sendPendingDocumentEmail()
+    Note right of Mail: @Async: luồng nền.<br/>Lỗi SMTP không<br/>rollback nghiệp vụ
+    Svc-->>Ctrl: DocumentDetailResponse
+    Ctrl-->>UI: 201 Created
+    UI-->>Staff: "Đã lập và gửi duyệt<br/>phiếu PN-..."

@@ -1,0 +1,90 @@
+@startuml kien-truc-he-thong
+' ======================================================================
+' SƠ ĐỒ KIẾN TRÚC HỆ THỐNG
+' Thể hiện cả môi trường phát triển và môi trường triển khai thật.
+' ======================================================================
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+title Kiến trúc hệ thống SmartStock
+
+actor "Người dùng\n(máy tính)" as pc
+actor "Người dùng\n(điện thoại)" as mobile
+
+cloud "Internet" as net
+
+node "Netlify\n(CDN tĩnh - gói free)" as netlify {
+  component "Frontend\nReact 18 + Vite + TypeScript\nAnt Design 5" as fe
+  note bottom of fe
+    Sau khi build chỉ còn HTML/CSS/JS tĩnh.
+    netlify.toml có luật redirect SPA để
+    React Router xử lý đường dẫn.
+  end note
+}
+
+node "Render\n(Docker - gói free)" as render {
+  component "Backend\nSpring Boot 3.3 (Java 21)" as be {
+    component "Controller\n(REST API + Swagger)" as ctrl
+    component "Service\n(nghiệp vụ, @Transactional)" as svc
+    component "Repository\n(Spring Data JPA)" as repo
+    component "Security\n(JWT + phân quyền theo kho)" as sec
+    component "Scheduler\n(email tồn thấp 07:00)" as sched
+  }
+  note bottom of be
+    Gói free "ngủ" sau 15 phút không dùng.
+    Ổ đĩa là tạm -> ảnh phải lưu Cloudinary.
+  end note
+}
+
+database "Aiven for MySQL 8\n(gói free)" as mysql {
+  component "Schema do Flyway\nquản lý (V1..V7)" as schema
+}
+
+cloud "Cloudinary\n(lưu ảnh - gói free)" as cloudinary
+cloud "Gmail SMTP\n(App Password)" as gmail
+
+pc --> net
+mobile --> net
+net --> fe : HTTPS
+
+fe --> ctrl : HTTPS\nREST API (JSON)\nJWT Bearer token
+fe <-- ctrl : Server-Sent Events\n(thông báo realtime)
+
+ctrl --> svc
+svc --> repo
+sec ..> ctrl : lọc request,\nkiểm tra quyền
+repo --> mysql : JDBC\n(SSL bắt buộc)
+svc --> cloudinary : tải ảnh lên
+fe --> cloudinary : tải ảnh xuống (CDN)
+sched --> gmail : SMTP\n(gửi bất đồng bộ)
+svc --> gmail : SMTP
+
+note right of net
+  **Cấu hình bắt buộc khi khác domain:**
+  - CORS: APP_CORS_ALLOWED_ORIGINS
+    phải chứa domain Netlify
+  - Cookie refresh token:
+    SameSite=None + Secure=true
+end note
+
+' ---------------------- Môi trường phát triển ----------------------
+package "Môi trường phát triển (máy cá nhân, Windows)" as dev #LightYellow {
+  component "Vite dev server\n:5173" as vite
+  component "Spring Boot\n:8080 (mvnw spring-boot:run)" as beDev
+  database "MySQL 8\n:3306 (Docker)" as mysqlDev
+  component "Mailpit\n:1025 SMTP / :8025 Web" as mailpit
+}
+
+vite --> beDev : proxy /api và /uploads\n(tránh vướng CORS)
+beDev --> mysqlDev
+beDev --> mailpit : gửi email vào\nhộp thư ảo
+
+note bottom of dev
+  docker compose --profile dev up -d
+  chỉ chạy MySQL + Mailpit (~600 MB RAM),
+  phù hợp máy 8 GB.
+
+  Profile "full" chạy toàn bộ bằng container.
+end note
+@enduml

@@ -1,0 +1,323 @@
+@startuml erd
+' ======================================================================
+' SƠ ĐỒ THỰC THỂ - QUAN HỆ (ERD)
+' Khớp với các file migration Flyway V1..V7 trong
+' backend/src/main/resources/db/migration/
+' ======================================================================
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam linetype ortho
+hide circle
+title Sơ đồ thực thể - quan hệ (ERD) - SmartStock
+
+' ---------------------- Người dùng và kho ----------------------
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  * username : VARCHAR(50) <<UQ>>
+  * email : VARCHAR(150) <<UQ>>
+  * password_hash : VARCHAR(100)
+  * full_name : VARCHAR(150)
+  phone : VARCHAR(20)
+  avatar_url : VARCHAR(500)
+  * role : VARCHAR(20)
+  * status : VARCHAR(20)
+  * must_change_password : BOOLEAN
+  failed_login_attempts : INT
+  last_login_at : DATETIME
+}
+
+entity "user_warehouses" as uw {
+  * user_id : BIGINT <<PK,FK>>
+  * warehouse_id : BIGINT <<PK,FK>>
+}
+
+entity "warehouses" as wh {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(20) <<UQ>>
+  * name : VARCHAR(150)
+  address : VARCHAR(255)
+  phone : VARCHAR(20)
+  manager_id : BIGINT <<FK>>
+  * active : BOOLEAN
+}
+
+' ---------------------- Danh mục ----------------------
+entity "categories" as cat {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(20) <<UQ>>
+  * name : VARCHAR(150)
+  deleted_at : DATETIME
+}
+
+entity "units" as unit {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(20) <<UQ>>
+  * name : VARCHAR(100)
+  deleted_at : DATETIME
+}
+
+entity "products" as prod {
+  * id : BIGINT <<PK>>
+  --
+  * sku : VARCHAR(50) <<UQ>>
+  barcode : VARCHAR(50) <<UQ>>
+  * name : VARCHAR(255)
+  * category_id : BIGINT <<FK>>
+  * unit_id : BIGINT <<FK>>
+  * purchase_price : DECIMAL(18,2)
+  * sale_price : DECIMAL(18,2)
+  * min_stock : DECIMAL(18,3)
+  image_url : VARCHAR(500)
+  * status : VARCHAR(20)
+  deleted_at : DATETIME
+}
+
+entity "suppliers" as sup {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(20) <<UQ>>
+  * name : VARCHAR(200)
+  phone, email, address
+  tax_code : VARCHAR(30)
+  deleted_at : DATETIME
+}
+
+entity "customers" as cus {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(20) <<UQ>>
+  * name : VARCHAR(200)
+  phone, email, address
+  tax_code : VARCHAR(30)
+  deleted_at : DATETIME
+}
+
+' ---------------------- Lõi kho ----------------------
+entity "inventories" as invt {
+  * id : BIGINT <<PK>>
+  --
+  * product_id : BIGINT <<FK>>
+  * warehouse_id : BIGINT <<FK>>
+  * quantity : DECIMAL(18,3)
+  * avg_cost : DECIMAL(18,2)
+  * version : BIGINT
+  --
+  <<UQ>> (product_id, warehouse_id)
+  <<CHECK>> quantity >= 0
+}
+
+entity "stock_transactions" as tx {
+  * id : BIGINT <<PK>>
+  --
+  * product_id : BIGINT <<FK>>
+  * warehouse_id : BIGINT <<FK>>
+  * type : VARCHAR(20)
+  * ref_type : VARCHAR(20)
+  * ref_id : BIGINT
+  * ref_code : VARCHAR(30)
+  * quantity_change : DECIMAL(18,3)
+  * unit_cost : DECIMAL(18,2)
+  * balance_after : DECIMAL(18,3)
+  * transaction_date : DATETIME
+  created_by : BIGINT
+}
+
+entity "document_sequences" as seq {
+  * id : BIGINT <<PK>>
+  --
+  * prefix : VARCHAR(10)
+  * sequence_date : DATE
+  * last_number : INT
+  --
+  <<UQ>> (prefix, sequence_date)
+}
+
+' ---------------------- Phiếu ----------------------
+entity "stock_receipts" as rec {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(30) <<UQ>>
+  * warehouse_id : BIGINT <<FK>>
+  * receipt_type : VARCHAR(20)
+  * document_date : DATE
+  supplier_id : BIGINT <<FK>>
+  customer_id : BIGINT <<FK>>
+  reason, note
+  * status : VARCHAR(20)
+  * total_amount : DECIMAL(18,2)
+  approved_by_id : BIGINT <<FK>>
+  approved_at, reject_reason
+  cancelled_by_id, cancel_reason
+  created_by : BIGINT
+}
+
+entity "stock_receipt_items" as reci {
+  * id : BIGINT <<PK>>
+  --
+  * receipt_id : BIGINT <<FK>>
+  * product_id : BIGINT <<FK>>
+  * line_no : INT
+  * quantity : DECIMAL(18,3)
+  * unit_price : DECIMAL(18,2)
+  * amount : DECIMAL(18,2)
+}
+
+entity "stock_issues" as iss {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(30) <<UQ>>
+  * warehouse_id : BIGINT <<FK>>
+  * issue_type : VARCHAR(20)
+  * document_date : DATE
+  customer_id : BIGINT <<FK>>
+  supplier_id : BIGINT <<FK>>
+  reason, note
+  * status : VARCHAR(20)
+  * total_amount : DECIMAL(18,2)
+  approved_by_id : BIGINT <<FK>>
+  created_by : BIGINT
+}
+
+entity "stock_issue_items" as issi {
+  * id : BIGINT <<PK>>
+  --
+  * issue_id : BIGINT <<FK>>
+  * product_id : BIGINT <<FK>>
+  * line_no : INT
+  * quantity : DECIMAL(18,3)
+  * unit_cost : DECIMAL(18,2)
+  * amount : DECIMAL(18,2)
+}
+
+entity "stocktakes" as st {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(30) <<UQ>>
+  * warehouse_id : BIGINT <<FK>>
+  * document_date : DATE
+  category_id : BIGINT <<FK>>
+  * status : VARCHAR(20)
+  approved_by_id : BIGINT <<FK>>
+  created_by : BIGINT
+}
+
+entity "stocktake_items" as sti {
+  * id : BIGINT <<PK>>
+  --
+  * stocktake_id : BIGINT <<FK>>
+  * product_id : BIGINT <<FK>>
+  * system_quantity : DECIMAL(18,3)
+  actual_quantity : DECIMAL(18,3)
+  * unit_cost : DECIMAL(18,2)
+  --
+  <<UQ>> (stocktake_id, product_id)
+}
+
+' ---------------------- Hỗ trợ ----------------------
+entity "notifications" as noti {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * type : VARCHAR(30)
+  * title : VARCHAR(200)
+  content, link
+  read_at : DATETIME
+}
+
+entity "audit_logs" as audit {
+  * id : BIGINT <<PK>>
+  --
+  user_id : BIGINT <<FK>>
+  username : VARCHAR(50)
+  * action : VARCHAR(50)
+  entity_type, entity_id
+  before_json : TEXT
+  after_json : TEXT
+  ip_address : VARCHAR(45)
+}
+
+entity "refresh_tokens" as rt {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * token_hash : VARCHAR(64) <<UQ>>
+  * expires_at : DATETIME
+  revoked_at : DATETIME
+}
+
+entity "password_reset_tokens" as prt {
+  * id : BIGINT <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * token_hash : VARCHAR(64) <<UQ>>
+  * expires_at : DATETIME
+  used_at : DATETIME
+}
+
+entity "app_settings" as cfg {
+  * setting_key : VARCHAR(50) <<PK>>
+  --
+  * setting_value : VARCHAR(255)
+  * value_type : VARCHAR(20)
+}
+
+' ---------------------- Quan hệ ----------------------
+users ||--o{ uw
+wh ||--o{ uw
+wh }o--|| users : "manager_id"
+
+cat ||--o{ prod
+unit ||--o{ prod
+
+prod ||--o{ invt
+wh ||--o{ invt
+prod ||--o{ tx
+wh ||--o{ tx
+
+wh ||--o{ rec
+sup ||--o{ rec
+cus ||--o{ rec
+rec ||--|{ reci
+prod ||--o{ reci
+
+wh ||--o{ iss
+cus ||--o{ iss
+sup ||--o{ iss
+iss ||--|{ issi
+prod ||--o{ issi
+
+wh ||--o{ st
+cat ||--o{ st
+st ||--|{ sti
+prod ||--o{ sti
+
+users ||--o{ noti
+users ||--o{ audit
+users ||--o{ rt
+users ||--o{ prt
+
+note bottom of tx
+  **Bảng quan trọng nhất của hệ thống.**
+  Chỉ GHI THÊM, không sửa, không xóa.
+
+  Bất biến được kiểm tra tự động:
+  inventories.quantity =
+    SUM(stock_transactions.quantity_change)
+  cho mỗi cặp (product_id, warehouse_id)
+
+  ref_type/ref_id trỏ về phiếu gốc
+  (stock_receipts / stock_issues / stocktakes)
+  nên mọi thay đổi tồn đều truy được nguồn gốc.
+end note
+
+note bottom of seq
+  Sinh mã phiếu an toàn khi nhiều người
+  tạo phiếu cùng lúc: khóa dòng bằng
+  SELECT ... FOR UPDATE + ràng buộc UNIQUE
+end note
+@enduml

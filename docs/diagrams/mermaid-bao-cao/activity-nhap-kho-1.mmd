@@ -1,0 +1,26 @@
+%% Hoat dong nhap kho - phan 1: lap phieu va gui duyet
+flowchart TB
+    start(["Bắt đầu"]) --> a1["Nhân viên: chọn Nhập kho -> Tạo phiếu"]
+    a1 --> a2["Chọn kho, loại phiếu, ngày, đối tác"]
+    a2 --> a3["Thêm dòng hàng: sản phẩm, số lượng, đơn giá"]
+    a3 --> d1{"Phiếu có ít nhất<br/>một dòng hàng?"}
+    d1 -->|Không| e1["Chặn: 'Phiếu phải có ít nhất một dòng hàng'"]
+    e1 --> a3
+    d1 -->|Có| d2{"Số lượng > 0 và<br/>đơn giá >= 0?"}
+    d2 -->|Không| e2["Chặn: báo lỗi từng dòng sai"]
+    e2 --> a3
+    d2 -->|Có| d3{"Loại phiếu PURCHASE (nhập mua)<br/>đã chọn nhà cung cấp?"}
+    d3 -->|Chưa| e3["Chặn: 'Phiếu nhập mua phải chọn nhà cung cấp'"]
+    e3 --> a2
+    d3 -->|Rồi| a4["Hệ thống: sinh mã PN-yyyyMMdd-xxx<br/>(khóa dòng document_sequences)"]
+    a4 --> a5["Lưu phiếu, trạng thái DRAFT"]
+    a5 --> d4{"Người dùng chọn?"}
+    d4 -->|"Lưu nháp"| stop1(["Kết thúc - có thể sửa tiếp"])
+    d4 -->|"Gửi duyệt"| a6["Chuyển sang PENDING"]
+    a6 --> a7["Thông báo trong web + email cho người duyệt"]
+    a7 --> next(["Tiếp phần 2: duyệt phiếu"])
+
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    classDef nxt fill:#dbeafe,stroke:#1d4ed8;
+    class e1,e2,e3 err;
+    class next nxt;

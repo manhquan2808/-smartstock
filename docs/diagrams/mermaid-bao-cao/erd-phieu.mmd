@@ -1,0 +1,106 @@
+%% ERD chi tiet - Phieu nhap, phieu xuat va kiem ke
+erDiagram
+    products {
+        BIGINT id PK
+        VARCHAR sku UK
+        VARCHAR name
+    }
+    warehouses {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+    }
+    suppliers {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+    }
+    customers {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+    }
+    stock_receipts {
+        BIGINT id PK
+        VARCHAR code UK "PN-yyyyMMdd-xxx"
+        BIGINT warehouse_id FK
+        VARCHAR receipt_type "PURCHASE|CUSTOMER_RETURN|OTHER"
+        DATE document_date
+        BIGINT supplier_id FK "NULL nếu không phải mua hàng"
+        BIGINT customer_id FK "NULL nếu không phải trả lại"
+        VARCHAR reason
+        VARCHAR note
+        VARCHAR status "DRAFT|PENDING|COMPLETED|REJECTED|CANCELLED"
+        DECIMAL total_amount "18,2"
+        BIGINT approved_by_id FK
+        DATETIME approved_at
+        VARCHAR reject_reason
+        BIGINT cancelled_by_id FK
+        VARCHAR cancel_reason
+        BIGINT created_by
+    }
+    stock_receipt_items {
+        BIGINT id PK
+        BIGINT receipt_id FK
+        BIGINT product_id FK
+        INT line_no
+        DECIMAL quantity "18,3 - CHECK > 0"
+        DECIMAL unit_price "18,2"
+        DECIMAL amount "18,2"
+    }
+    stock_issues {
+        BIGINT id PK
+        VARCHAR code UK "PX-yyyyMMdd-xxx"
+        BIGINT warehouse_id FK
+        VARCHAR issue_type "SALE|SUPPLIER_RETURN|INTERNAL|DISPOSAL"
+        DATE document_date
+        BIGINT customer_id FK
+        BIGINT supplier_id FK
+        VARCHAR reason
+        VARCHAR note
+        VARCHAR status "DRAFT|PENDING|COMPLETED|REJECTED|CANCELLED"
+        DECIMAL total_amount "18,2"
+        BIGINT approved_by_id FK
+        BIGINT created_by
+    }
+    stock_issue_items {
+        BIGINT id PK
+        BIGINT issue_id FK
+        BIGINT product_id FK
+        INT line_no
+        DECIMAL quantity "18,3 - CHECK > 0"
+        DECIMAL unit_cost "18,2 - giá vốn lúc xuất"
+        DECIMAL amount "18,2"
+    }
+    stocktakes {
+        BIGINT id PK
+        VARCHAR code UK "KK-yyyyMMdd-xxx"
+        BIGINT warehouse_id FK
+        DATE document_date
+        BIGINT category_id FK "NULL = kiểm kê toàn kho"
+        VARCHAR status "DRAFT|PENDING|COMPLETED|REJECTED|CANCELLED"
+        BIGINT approved_by_id FK
+        BIGINT created_by
+    }
+    stocktake_items {
+        BIGINT id PK
+        BIGINT stocktake_id FK "UK cùng product_id"
+        BIGINT product_id FK
+        DECIMAL system_quantity "18,3 - tồn hệ thống lúc chụp"
+        DECIMAL actual_quantity "18,3 - NULL khi chưa đếm"
+        DECIMAL unit_cost "18,2"
+    }
+
+warehouses ||--o{ stock_receipts : "nhận hàng vào"
+suppliers ||--o{ stock_receipts : "cung cấp"
+customers ||--o{ stock_receipts : "trả lại hàng"
+stock_receipts ||--|{ stock_receipt_items : "gồm dòng hàng"
+products ||--o{ stock_receipt_items : "xuất hiện trong"
+warehouses ||--o{ stock_issues : "xuất hàng ra"
+customers ||--o{ stock_issues : "mua hàng"
+suppliers ||--o{ stock_issues : "nhận hàng trả"
+stock_issues ||--|{ stock_issue_items : "gồm dòng hàng"
+products ||--o{ stock_issue_items : "xuất hiện trong"
+warehouses ||--o{ stocktakes : "được kiểm kê"
+stocktakes ||--|{ stocktake_items : "gồm dòng đếm"
+products ||--o{ stocktake_items : "được đếm"

@@ -1,0 +1,81 @@
+@startuml sequence-xuat-kho-kiem-tra-ton
+' ======================================================================
+' Sơ đồ SEQUENCE - xuất kho với kiểm tra tồn.
+' Phần quan trọng nhất: hai quản lý duyệt hai phiếu ĐỒNG THỜI trên cùng
+' một sản phẩm, và cách khóa dòng bảo đảm chỉ một phiếu thành công.
+' ======================================================================
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+title Sequence - Xuất kho và cơ chế chặn xuất vượt tồn
+
+actor "Quản lý A" as mgrA
+actor "Quản lý B" as mgrB
+participant "StockIssue\nService A" as svcA
+participant "StockIssue\nService B" as svcB
+participant "Inventory\nService" as inv
+database "MySQL\n(inventories)" as db
+
+note across
+  Tình huống: tồn hiện tại = **100**.
+  Phiếu A xuất 60, phiếu B xuất 60. Tổng 120 > 100.
+  Hai quản lý bấm Duyệt gần như cùng lúc.
+end note
+
+== Luồng A bắt đầu trước một nhịp ==
+
+mgrA -> svcA : approve(phiếu A)
+activate svcA
+svcA -> inv : applyIssue([60])
+activate inv
+inv -> db : BEGIN
+inv -> db : SELECT ... FOR UPDATE\nWHERE product_id=1 AND warehouse_id=1
+activate db
+db --> inv : quantity = 100 (**dòng bị KHÓA**)
+
+== Luồng B tới sau, bị chặn ở bước khóa ==
+
+mgrB -> svcB : approve(phiếu B)
+activate svcB
+svcB -> inv : applyIssue([60])
+inv -> db : SELECT ... FOR UPDATE\n(cùng dòng)
+note right of db
+  Luồng B **phải chờ**.
+  Cơ sở dữ liệu giữ yêu cầu này
+  tới khi luồng A commit.
+end note
+
+== Luồng A kiểm tra và trừ tồn ==
+
+inv -> inv : Kiểm tra 100 >= 60 -> ĐỦ
+inv -> db : UPDATE inventories\nSET quantity = 40
+inv -> db : INSERT stock_transactions\n(-60, balance_after = 40)
+svcA -> svcA : status = COMPLETED
+inv -> db : COMMIT
+deactivate db
+note right: Khóa được giải phóng
+inv --> svcA : thành công
+deactivate inv
+svcA --> mgrA : "Đã duyệt. Tồn kho đã cập nhật."
+deactivate svcA
+
+== Luồng B được chạy tiếp, đọc số tồn ĐÃ CẬP NHẬT ==
+
+activate inv
+db --> inv : quantity = **40** (không còn là 100)
+inv -> inv : Kiểm tra 40 >= 60 -> **THIẾU**
+inv -> inv : throw InsufficientStockException\n(sku, cần 60, còn 40)
+inv -> db : ROLLBACK
+deactivate inv
+svcB --> mgrB : HTTP 400\n"Không đủ tồn kho để xuất:\nSP0001 cần 60 nhưng chỉ còn 40"
+deactivate svcB
+
+note across
+  **Kết quả:** đúng 1 phiếu thành công, tồn cuối = 40, không bao giờ âm.
+  Điểm then chốt là **kiểm tra tồn SAU khi khóa dòng**.
+  Nếu kiểm tra trước khi khóa, cả hai luồng đều thấy 100 và đều trừ -> tồn âm.
+
+  Có integration test tự động cho tình huống này:
+  ConcurrentIssueIntegrationTest.haiPhieuXuatVuotTon_chiMotThanhCong
+end note
+@enduml

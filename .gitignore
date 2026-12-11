@@ -36,6 +36,8 @@ Thumbs.db
 # ===== Tạm thời của công cụ =====
 # Ảnh và snapshot do công cụ điều khiển trình duyệt sinh ra khi gỡ lỗi
 .playwright-mcp/
-BAO_CAO_THUC_TAP_SMARTSTOCK.docx
-~$O_CAO_THUC_TAP_SMARTSTOCK.docx
-docs
+
+# ===== Tài liệu nhị phân nặng (báo cáo, slide) giữ cục bộ, không đưa lên Git =====
+docs/bao-cao/*.docx
+docs/bao-cao/*.pptx
+docs/**/node_modules/

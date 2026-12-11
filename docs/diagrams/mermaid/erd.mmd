@@ -1,0 +1,249 @@
+%% Sơ đồ thực thể - quan hệ (ERD) - SmartStock
+%% Khớp với Flyway V1..V7 trong backend/src/main/resources/db/migration/
+%% Lưu ý cú pháp: Mermaid không nhận kiểu có dấu ngoặc như DECIMAL(18,3),
+%% nên độ chính xác được ghi trong phần chú thích của từng cột.
+erDiagram
+    users {
+        BIGINT id PK
+        VARCHAR username UK "50 ký tự"
+        VARCHAR email UK "150 ký tự"
+        VARCHAR password_hash "BCrypt"
+        VARCHAR full_name
+        VARCHAR phone
+        VARCHAR avatar_url
+        VARCHAR role "ADMIN | MANAGER | STAFF"
+        VARCHAR status "ACTIVE | LOCKED"
+        BOOLEAN must_change_password
+        INT failed_login_attempts
+        DATETIME last_login_at
+    }
+    user_warehouses {
+        BIGINT user_id PK "FK -> users"
+        BIGINT warehouse_id PK "FK -> warehouses"
+    }
+    warehouses {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        VARCHAR address
+        VARCHAR phone
+        BIGINT manager_id FK "-> users"
+        BOOLEAN active
+    }
+    categories {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        DATETIME deleted_at "xóa mềm"
+    }
+    units {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        DATETIME deleted_at "xóa mềm"
+    }
+    products {
+        BIGINT id PK
+        VARCHAR sku UK
+        VARCHAR barcode UK "có thể NULL"
+        VARCHAR name
+        BIGINT category_id FK
+        BIGINT unit_id FK
+        DECIMAL purchase_price "18,2"
+        DECIMAL sale_price "18,2"
+        DECIMAL min_stock "18,3 - mức tồn tối thiểu"
+        VARCHAR image_url
+        VARCHAR status "ACTIVE | INACTIVE"
+        DATETIME deleted_at "xóa mềm"
+    }
+    suppliers {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        VARCHAR phone
+        VARCHAR email
+        VARCHAR address
+        VARCHAR tax_code
+        DATETIME deleted_at
+    }
+    customers {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        VARCHAR phone
+        VARCHAR email
+        VARCHAR address
+        VARCHAR tax_code
+        DATETIME deleted_at
+    }
+    inventories {
+        BIGINT id PK
+        BIGINT product_id FK "UK cùng warehouse_id"
+        BIGINT warehouse_id FK
+        DECIMAL quantity "18,3 - CHECK >= 0"
+        DECIMAL avg_cost "18,2 - giá vốn bình quân"
+        BIGINT version "khóa lạc quan @Version"
+    }
+    stock_transactions {
+        BIGINT id PK
+        BIGINT product_id FK
+        BIGINT warehouse_id FK
+        VARCHAR type "RECEIPT|ISSUE|ADJUSTMENT|REVERSAL"
+        VARCHAR ref_type "RECEIPT|ISSUE|STOCKTAKE"
+        BIGINT ref_id "id phiếu gốc"
+        VARCHAR ref_code "mã phiếu gốc"
+        DECIMAL quantity_change "18,3 - âm khi xuất"
+        DECIMAL unit_cost "18,2"
+        DECIMAL balance_after "18,3 - tồn sau giao dịch"
+        DATETIME transaction_date
+        BIGINT created_by
+    }
+    document_sequences {
+        BIGINT id PK
+        VARCHAR prefix "UK cùng sequence_date"
+        DATE sequence_date
+        INT last_number
+    }
+    stock_receipts {
+        BIGINT id PK
+        VARCHAR code UK "PN-yyyyMMdd-xxx"
+        BIGINT warehouse_id FK
+        VARCHAR receipt_type "PURCHASE|CUSTOMER_RETURN|OTHER"
+        DATE document_date
+        BIGINT supplier_id FK "NULL nếu không phải mua hàng"
+        BIGINT customer_id FK "NULL nếu không phải trả lại"
+        VARCHAR reason
+        VARCHAR note
+        VARCHAR status "DRAFT|PENDING|COMPLETED|REJECTED|CANCELLED"
+        DECIMAL total_amount "18,2"
+        BIGINT approved_by_id FK
+        DATETIME approved_at
+        VARCHAR reject_reason
+        BIGINT cancelled_by_id FK
+        VARCHAR cancel_reason
+        BIGINT created_by
+    }
+    stock_receipt_items {
+        BIGINT id PK
+        BIGINT receipt_id FK
+        BIGINT product_id FK
+        INT line_no
+        DECIMAL quantity "18,3 - CHECK > 0"
+        DECIMAL unit_price "18,2"
+        DECIMAL amount "18,2"
+    }
+    stock_issues {
+        BIGINT id PK
+        VARCHAR code UK "PX-yyyyMMdd-xxx"
+        BIGINT warehouse_id FK
+        VARCHAR issue_type "SALE|SUPPLIER_RETURN|INTERNAL|DISPOSAL"
+        DATE document_date
+        BIGINT customer_id FK
+        BIGINT supplier_id FK
+        VARCHAR reason
+        VARCHAR note
+        VARCHAR status "DRAFT|PENDING|COMPLETED|REJECTED|CANCELLED"
+        DECIMAL total_amount "18,2"
+        BIGINT approved_by_id FK
+        BIGINT created_by
+    }
+    stock_issue_items {
+        BIGINT id PK
+        BIGINT issue_id FK
+        BIGINT product_id FK
+        INT line_no
+        DECIMAL quantity "18,3 - CHECK > 0"
+        DECIMAL unit_cost "18,2 - giá vốn lúc xuất"
+        DECIMAL amount "18,2"
+    }
+    stocktakes {
+        BIGINT id PK
+        VARCHAR code UK "KK-yyyyMMdd-xxx"
+        BIGINT warehouse_id FK
+        DATE document_date
+        BIGINT category_id FK "NULL = kiểm kê toàn kho"
+        VARCHAR status "DRAFT|PENDING|COMPLETED|REJECTED|CANCELLED"
+        BIGINT approved_by_id FK
+        BIGINT created_by
+    }
+    stocktake_items {
+        BIGINT id PK
+        BIGINT stocktake_id FK "UK cùng product_id"
+        BIGINT product_id FK
+        DECIMAL system_quantity "18,3 - tồn hệ thống lúc chụp"
+        DECIMAL actual_quantity "18,3 - NULL khi chưa đếm"
+        DECIMAL unit_cost "18,2"
+    }
+    notifications {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR type
+        VARCHAR title
+        VARCHAR content
+        VARCHAR link
+        DATETIME read_at "NULL = chưa đọc"
+    }
+    audit_logs {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR username "giữ lại kể cả khi user bị đổi tên"
+        VARCHAR action
+        VARCHAR entity_type
+        BIGINT entity_id
+        TEXT before_json
+        TEXT after_json
+        VARCHAR ip_address
+    }
+    refresh_tokens {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR token_hash UK "SHA-256, không lưu token thô"
+        DATETIME expires_at
+        DATETIME revoked_at
+    }
+    password_reset_tokens {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR token_hash UK "SHA-256"
+        DATETIME expires_at
+        DATETIME used_at "dùng một lần"
+    }
+    app_settings {
+        VARCHAR setting_key PK
+        VARCHAR setting_value
+        VARCHAR value_type "STRING|NUMBER|BOOLEAN"
+    }
+
+    users ||--o{ user_warehouses : "được gán"
+    warehouses ||--o{ user_warehouses : "có nhân sự"
+    users ||--o{ warehouses : "phụ trách (manager_id)"
+
+    categories ||--o{ products : "phân loại"
+    units ||--o{ products : "đơn vị tính"
+
+    products ||--o{ inventories : "có tồn tại"
+    warehouses ||--o{ inventories : "chứa"
+    products ||--o{ stock_transactions : "phát sinh"
+    warehouses ||--o{ stock_transactions : "ghi nhận"
+
+    warehouses ||--o{ stock_receipts : "nhận hàng vào"
+    suppliers ||--o{ stock_receipts : "cung cấp"
+    customers ||--o{ stock_receipts : "trả lại hàng"
+    stock_receipts ||--|{ stock_receipt_items : "gồm dòng hàng"
+    products ||--o{ stock_receipt_items : "xuất hiện trong"
+
+    warehouses ||--o{ stock_issues : "xuất hàng ra"
+    customers ||--o{ stock_issues : "mua hàng"
+    suppliers ||--o{ stock_issues : "nhận hàng trả"
+    stock_issues ||--|{ stock_issue_items : "gồm dòng hàng"
+    products ||--o{ stock_issue_items : "xuất hiện trong"
+
+    warehouses ||--o{ stocktakes : "được kiểm kê"
+    categories ||--o{ stocktakes : "giới hạn phạm vi"
+    stocktakes ||--|{ stocktake_items : "gồm dòng đếm"
+    products ||--o{ stocktake_items : "được đếm"
+
+    users ||--o{ notifications : "nhận"
+    users ||--o{ audit_logs : "thực hiện"
+    users ||--o{ refresh_tokens : "sở hữu"
+    users ||--o{ password_reset_tokens : "yêu cầu"

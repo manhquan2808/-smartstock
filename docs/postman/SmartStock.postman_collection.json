@@ -1,0 +1,3374 @@
+{
+  "info": {
+    "_postman_id": "8f2a1c40-5f3b-4d21-9f7e-6b1c2d3e4f50",
+    "name": "SmartStock API",
+    "description": "Bộ sưu tập API của hệ thống quản lý kho SmartStock.\n\n## Dùng nhanh\n\n1. Nạp file môi trường `SmartStock.postman_environment.json` và chọn nó ở góc trên phải.\n2. Chạy request **Xác thực / Đăng nhập (admin)**. Script sau phản hồi tự lưu `accessToken` vào môi trường, nên các request khác dùng được ngay mà không phải copy token bằng tay.\n3. Mọi request (trừ nhóm Xác thực) kế thừa Bearer token ở mức bộ sưu tập.\n\n## Lưu ý\n\n- Refresh token KHÔNG nằm trong JSON phản hồi, nó ở cookie HttpOnly. Postman tự lưu cookie nên request `Làm mới token` chạy được mà không cần cấu hình gì thêm.\n- Access token sống 15 phút. Hết hạn thì chạy lại `Làm mới token` hoặc `Đăng nhập`.\n- Nhiều request lưu id vào biến môi trường (`warehouseId`, `productId`, `receiptId`...) để các request sau dùng tiếp. Vì vậy nên chạy theo thứ tự trong từng thư mục.\n- Thư mục **Kiểm thử phân quyền** có sẵn assertion chứng minh backend ẩn giá vốn với vai trò STAFF. Chạy cả thư mục bằng Collection Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Nhắc sớm nếu chưa đăng nhập, thay vì để request trả 401 khó hiểu",
+          "const needsToken = !pm.request.url.getPath().includes('/api/auth/login');",
+          "if (needsToken && !pm.environment.get('accessToken')) {",
+          "  console.warn('Chưa có accessToken. Chạy request \"Đăng nhập (admin)\" trước.');",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Assertion áp dụng cho MỌI request: lỗi 5xx là lỗi hệ thống, không bao giờ được phép",
+          "pm.test('Không có lỗi 5xx', () => pm.expect(pm.response.code).to.be.below(500));",
+          "",
+          "// Thông điệp lỗi nghiệp vụ phải là tiếng Việt đọc được, không phải stack trace",
+          "if (pm.response.code === 400 || pm.response.code === 409) {",
+          "  pm.test('Lỗi nghiệp vụ có thông điệp', () => {",
+          "    pm.expect(pm.response.json()).to.have.property('message');",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Xác thực",
+      "description": "Đăng nhập, làm mới token, đổi và đặt lại mật khẩu.",
+      "item": [
+        {
+          "name": "Đăng nhập (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập thành công', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Có access token', () => pm.expect(body.accessToken).to.be.a('string').and.not.empty);",
+                  "pm.test('Refresh token KHÔNG lộ trong JSON', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include('refreshToken');",
+                  "});",
+                  "// Lưu token và vài id hay dùng để các request sau không phải nhập tay",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('currentRole', body.user.role);",
+                  "if (body.user.warehouses && body.user.warehouses.length > 0) {",
+                  "  pm.environment.set('warehouseId', body.user.warehouses[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Tài khoản quản trị: thấy mọi kho và mọi chức năng."
+          }
+        },
+        {
+          "name": "Đăng nhập (quanly - MANAGER)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập thành công', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('currentRole', body.user.role);",
+                  "pm.test('Chỉ được gán một số kho', () => {",
+                  "  pm.expect(body.user.warehouses.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"quanly\",\n  \"password\": \"Quanly@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Đăng nhập (nhanvien - STAFF)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập thành công', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('currentRole', body.user.role);",
+                  "pm.environment.set('staffWarehouseId', body.user.warehouses[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"nhanvien\",\n  \"password\": \"Nhanvien@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Đăng nhập sai mật khẩu (phải thất bại)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Thông điệp không tiết lộ tài khoản có tồn tại hay không', () => {",
+                  "  const msg = pm.response.json().message;",
+                  "  pm.expect(msg).to.be.a('string');",
+                  "  pm.expect(msg.toLowerCase()).to.not.include('không tồn tại');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"sai-mat-khau\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Kiểm tra hệ thống không phân biệt 'sai mật khẩu' với 'không có tài khoản', tránh để kẻ tấn công dò tên đăng nhập."
+          }
+        },
+        {
+          "name": "Thông tin người đang đăng nhập",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Làm mới token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cấp token mới', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('accessToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Không có body: refresh token nằm ở cookie HttpOnly mà Postman tự gửi kèm. Mỗi lần gọi, hệ thống cấp cookie mới và vô hiệu token cũ (rotation)."
+          }
+        },
+        {
+          "name": "Quên mật khẩu",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@smartstock.local\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Ở môi trường phát triển, đọc email tại Mailpit: http://localhost:8025"
+          }
+        },
+        {
+          "name": "Đặt lại mật khẩu bằng mã trong email",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"dan-ma-lay-tu-email-vao-day\",\n  \"newPassword\": \"MatKhauMoi@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "reset-password"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Đổi mật khẩu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"Admin@123\",\n  \"newPassword\": \"Admin@1234\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Cẩn thận: đổi thật sẽ làm các request khác trong bộ sưu tập này đăng nhập không được nữa cho tới khi sửa lại mật khẩu trong request Đăng nhập."
+          }
+        },
+        {
+          "name": "Đăng xuất",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Thu hồi refresh token ở phía server và xóa cookie."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Kho và chi nhánh",
+      "item": [
+        {
+          "name": "Danh sách kho",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json();",
+                  "if (Array.isArray(rows) && rows.length > 0) {",
+                  "  pm.environment.set('warehouseId', rows[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "warehouses"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Kho tôi được gán",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "warehouses",
+                "my"
+              ]
+            },
+            "description": "Frontend dùng API này để dựng bộ chọn kho ở thanh trên. ADMIN nhận về toàn bộ kho."
+          }
+        },
+        {
+          "name": "Chi tiết kho",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses/{{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "warehouses",
+                "{{warehouseId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tạo kho",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"KHO{{runSuffix}}\",\n  \"name\": \"Kho kiểm thử\",\n  \"address\": \"123 Đường Thử Nghiệm, Hà Nội\",\n  \"phone\": \"0901234567\",\n  \"managerId\": null,\n  \"active\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/warehouses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "warehouses"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mã danh mục là UNIQUE trong cơ sở dữ liệu. Nếu viết cứng \"LH-TEST\" thì",
+                  "// lần chạy thứ hai sẽ bị từ chối với \"Mã đã tồn tại\". Sinh hậu tố theo",
+                  "// thời gian để bộ sưu tập chạy lại được nhiều lần.",
+                  "pm.environment.set('runSuffix', String(Date.now()).slice(-6));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Danh mục",
+      "item": [
+        {
+          "name": "Loại hàng - danh sách (phân trang)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/categories?page=0&size=20&keyword=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "categories"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "keyword",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Loại hàng - lấy tất cả (cho dropdown)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/categories/all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "all"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json();",
+                  "pm.test('Có loại hàng để chọn', () => pm.expect(rows.length).to.be.above(0));",
+                  "// Lưu một loại hàng CÓ SẴN để request tạo sản phẩm dùng.",
+                  "pm.environment.set('existingCategoryId', rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Loại hàng - tạo",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mã danh mục là UNIQUE trong cơ sở dữ liệu. Nếu viết cứng \"LH-TEST\" thì",
+                  "// lần chạy thứ hai sẽ bị từ chối với \"Mã đã tồn tại\". Sinh hậu tố theo",
+                  "// thời gian để bộ sưu tập chạy lại được nhiều lần.",
+                  "pm.environment.set('runSuffix', String(Date.now()).slice(-6));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.environment.set('categoryId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"LH{{runSuffix}}\",\n  \"name\": \"Loại hàng kiểm thử\",\n  \"description\": \"Tạo bằng Postman\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "categories"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Loại hàng - sửa",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"LH{{runSuffix}}\",\n  \"name\": \"Loại hàng kiểm thử (đã sửa)\",\n  \"description\": \"Sửa bằng Postman\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/categories/{{categoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "{{categoryId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Loại hàng - xóa",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/categories/{{categoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "categories",
+                "{{categoryId}}"
+              ]
+            },
+            "description": "Xóa mềm. Nếu loại hàng đang có sản phẩm, hệ thống từ chối kèm thông điệp tiếng Việt."
+          }
+        },
+        {
+          "name": "Đơn vị tính - lấy tất cả",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/units/all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "units",
+                "all"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json();",
+                  "pm.test('Có đơn vị tính để chọn', () => pm.expect(rows.length).to.be.above(0));",
+                  "pm.environment.set('unitId', rows[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đơn vị tính - tạo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"DVT{{runSuffix}}\",\n  \"name\": \"Đơn vị kiểm thử\",\n  \"description\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/units",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "units"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mã danh mục là UNIQUE trong cơ sở dữ liệu. Nếu viết cứng \"LH-TEST\" thì",
+                  "// lần chạy thứ hai sẽ bị từ chối với \"Mã đã tồn tại\". Sinh hậu tố theo",
+                  "// thời gian để bộ sưu tập chạy lại được nhiều lần.",
+                  "pm.environment.set('runSuffix', String(Date.now()).slice(-6));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nhà cung cấp - danh sách",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.content && body.content.length > 0) {",
+                  "  pm.environment.set('supplierId', body.content[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "suppliers"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Nhà cung cấp - tạo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"NCC{{runSuffix}}\",\n  \"name\": \"Công ty kiểm thử\",\n  \"phone\": \"0912345678\",\n  \"email\": \"ncc-test@example.com\",\n  \"address\": \"45 Lê Lợi, Đà Nẵng\",\n  \"taxCode\": \"0101234567\",\n  \"note\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/suppliers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "suppliers"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mã danh mục là UNIQUE trong cơ sở dữ liệu. Nếu viết cứng \"LH-TEST\" thì",
+                  "// lần chạy thứ hai sẽ bị từ chối với \"Mã đã tồn tại\". Sinh hậu tố theo",
+                  "// thời gian để bộ sưu tập chạy lại được nhiều lần.",
+                  "pm.environment.set('runSuffix', String(Date.now()).slice(-6));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Khách hàng - danh sách",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.content && body.content.length > 0) {",
+                  "  pm.environment.set('customerId', body.content[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sản phẩm",
+      "item": [
+        {
+          "name": "Danh sách sản phẩm",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Có cấu trúc phân trang', () => {",
+                  "  pm.expect(body).to.have.property('content');",
+                  "  pm.expect(body).to.have.property('totalElements');",
+                  "});",
+                  "if (body.content.length > 0) {",
+                  "  pm.environment.set('productId', body.content[0].id);",
+                  "  pm.environment.set('productBarcode', body.content[0].barcode || '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?page=0&size=20&keyword=&categoryId=&status=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "keyword",
+                  "value": "",
+                  "description": "Tìm theo SKU, tên hoặc mã vạch"
+                },
+                {
+                  "key": "categoryId",
+                  "value": ""
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "ACTIVE hoặc DISCONTINUED"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tra nhanh sản phẩm (cho ô chọn trên form)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/lookup?keyword=sua",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "lookup"
+              ],
+              "query": [
+                {
+                  "key": "keyword",
+                  "value": "sua"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tìm theo mã vạch (máy quét)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/by-barcode?code={{productBarcode}}&warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "by-barcode"
+              ],
+              "query": [
+                {
+                  "key": "code",
+                  "value": "{{productBarcode}}",
+                  "description": "Mã vạch, hoặc mã SKU nếu không khớp mã vạch"
+                },
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}",
+                  "description": "Để trả kèm tồn khả dụng của kho này"
+                }
+              ]
+            },
+            "description": "Màn hình lập phiếu gọi API này khi quét mã vạch bằng camera hoặc máy quét USB. Tham số tên là code (không phải barcode): nếu không khớp mã vạch, hệ thống thử khớp theo mã SKU."
+          }
+        },
+        {
+          "name": "Chi tiết sản phẩm (kèm tồn từng kho)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{productId}}/detail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{productId}}",
+                "detail"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tạo sản phẩm",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mã danh mục là UNIQUE trong cơ sở dữ liệu. Nếu viết cứng \"LH-TEST\" thì",
+                  "// lần chạy thứ hai sẽ bị từ chối với \"Mã đã tồn tại\". Sinh hậu tố theo",
+                  "// thời gian để bộ sưu tập chạy lại được nhiều lần.",
+                  "pm.environment.set('runSuffix', String(Date.now()).slice(-6));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo thành công', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('newProductId', body.id);",
+                  "pm.test('Sản phẩm mới chưa có tồn ở kho nào', () => {",
+                  "  // Sản phẩm vừa tạo chưa qua phiếu nhập nào nên tồn phải bằng 0.",
+                  "  // Nếu khác 0 thì có nơi nào đó đang sửa tồn kho ngoài InventoryService.",
+                  "  pm.expect(Number(body.totalQuantity || 0)).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"SP-TEST-{{runSuffix}}\",\n  \"barcode\": \"89385{{runSuffix}}\",\n  \"name\": \"Sản phẩm kiểm thử\",\n  \"categoryId\": {{existingCategoryId}},\n  \"unitId\": {{unitId}},\n  \"purchasePrice\": 15000,\n  \"salePrice\": 20000,\n  \"minStock\": 10,\n  \"description\": \"Tạo bằng Postman\",\n  \"imageUrl\": null,\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ]
+            },
+            "description": "Dùng existingCategoryId và unitId lấy từ hai request \"lấy tất cả\" ở thư mục Danh mục, nên chạy thư mục Danh mục trước thư mục này."
+          }
+        },
+        {
+          "name": "Tạo sản phẩm thiếu trường (phải thất bại)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Chỉ rõ từng trường sai', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('fieldErrors');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"\",\n  \"name\": \"\",\n  \"purchasePrice\": -5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ]
+            },
+            "description": "Chứng minh backend tự kiểm tra dữ liệu, không tin vào kiểm tra ở trình duyệt."
+          }
+        },
+        {
+          "name": "Đổi trạng thái bán / ngừng bán",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{newProductId}}/status?status=DISCONTINUED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{newProductId}}",
+                "status"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "DISCONTINUED",
+                  "description": "ACTIVE (đang kinh doanh) hoặc DISCONTINUED (ngừng kinh doanh)"
+                }
+              ]
+            },
+            "description": "Trạng thái truyền qua tham số truy vấn, không phải JSON body. Sản phẩm DISCONTINUED không chọn được khi lập phiếu mới, nhưng vẫn giữ nguyên tồn kho và lịch sử giao dịch."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('newProductId')) {",
+                  "  console.warn('Chưa có newProductId. Chạy request \"Tạo sản phẩm\" trước.');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Xóa sản phẩm (xóa mềm)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{newProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{newProductId}}"
+              ]
+            },
+            "description": "Sản phẩm đã từng phát sinh giao dịch thì chỉ xóa mềm, để sổ giao dịch cũ không bị mất tham chiếu."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('newProductId')) {",
+                  "  console.warn('Chưa có newProductId. Chạy request \"Tạo sản phẩm\" trước.');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tồn kho",
+      "item": [
+        {
+          "name": "Tra cứu tồn kho",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (pm.environment.get('currentRole') === 'STAFF' && body.content.length > 0) {",
+                  "  pm.test('STAFF không nhận được giá vốn', () => {",
+                  "    pm.expect(body.content[0].avgCost).to.be.oneOf([null, undefined]);",
+                  "    pm.expect(body.content[0].stockValue).to.be.oneOf([null, undefined]);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory?warehouseId={{warehouseId}}&stockState=ALL&page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}",
+                  "description": "Bỏ trống = tất cả kho mình được xem"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "keyword",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "stockState",
+                  "value": "ALL",
+                  "description": "ALL | IN_STOCK | LOW | OUT"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Hàng sắp hết",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory/low-stock?warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory",
+                "low-stock"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Thẻ kho của một sản phẩm",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Lấy khoảng một năm trở lại để chắc chắn thẻ kho có dòng để kiểm tra",
+                  "const today = new Date();",
+                  "pm.environment.set('toDate', today.toISOString().slice(0, 10));",
+                  "pm.environment.set('fromDate', new Date(today.getFullYear() - 1, today.getMonth(), today.getDate()).toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "// Tên trường đúng theo StockCardResponse: entries / quantityIn / quantityOut.",
+                  "// Viết sai tên trường thì assertion bên dưới lặng lẽ không chạy mà vẫn báo xanh,",
+                  "// nên phải khẳng định trước là có dữ liệu để kiểm tra.",
+                  "pm.test('Có danh sách dòng thẻ kho để kiểm tra', () => {",
+                  "  pm.expect(body.entries, 'trường entries').to.be.an('array').and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test('Tồn cuối kỳ = tồn đầu kỳ + nhập - xuất', () => {",
+                  "  const tinh = Number(body.openingQuantity) + Number(body.totalIn) - Number(body.totalOut);",
+                  "  pm.expect(Math.abs(tinh - Number(body.closingQuantity))).to.be.below(0.001);",
+                  "});",
+                  "",
+                  "pm.test('Tổng nhập và tổng xuất khớp với các dòng', () => {",
+                  "  const vao = body.entries.reduce((s, e) => s + Number(e.quantityIn || 0), 0);",
+                  "  const ra = body.entries.reduce((s, e) => s + Number(e.quantityOut || 0), 0);",
+                  "  pm.expect(Math.abs(vao - Number(body.totalIn))).to.be.below(0.001);",
+                  "  pm.expect(Math.abs(ra - Number(body.totalOut))).to.be.below(0.001);",
+                  "});",
+                  "",
+                  "pm.test('Cột tồn sau giao dịch cộng trừ khớp khi đọc dọc xuống', () => {",
+                  "  let truoc = Number(body.openingQuantity);",
+                  "  body.entries.forEach((e) => {",
+                  "    const sau = truoc + Number(e.quantityIn || 0) - Number(e.quantityOut || 0);",
+                  "    pm.expect(Math.abs(sau - Number(e.balanceAfter)), 'lệch ở dòng ' + e.refCode).to.be.below(0.001);",
+                  "    truoc = Number(e.balanceAfter);",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test('Dòng cuối cùng bằng tồn cuối kỳ', () => {",
+                  "  const cuoi = body.entries[body.entries.length - 1];",
+                  "  pm.expect(Math.abs(Number(cuoi.balanceAfter) - Number(body.closingQuantity))).to.be.below(0.001);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory/stock-card?productId={{productId}}&warehouseId={{warehouseId}}&fromDate={{fromDate}}&toDate={{toDate}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory",
+                "stock-card"
+              ],
+              "query": [
+                {
+                  "key": "productId",
+                  "value": "{{productId}}"
+                },
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "{{fromDate}}",
+                  "description": "Bỏ trống = từ đầu, khi đó tồn đầu kỳ = 0"
+                },
+                {
+                  "key": "toDate",
+                  "value": "{{toDate}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Phiếu nhập kho",
+      "description": "Chạy lần lượt từ trên xuống: tạo nháp -> gửi duyệt -> duyệt. Mỗi request lưu id vào biến receiptId.",
+      "item": [
+        {
+          "name": "Danh sách phiếu nhập",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "receiptType",
+                  "value": "",
+                  "description": "PURCHASE | CUSTOMER_RETURN | OTHER",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "DRAFT | PENDING | COMPLETED | REJECTED | CANCELLED",
+                  "disabled": true
+                },
+                {
+                  "key": "fromDate",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "toDate",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "keyword",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "1. Tạo phiếu nhập (lưu nháp)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('today', new Date().toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo thành công', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Trạng thái là DRAFT', () => pm.expect(body.status).to.eql('DRAFT'));",
+                  "pm.test('Mã phiếu theo đúng định dạng PN-yyyyMMdd-xxx', () => {",
+                  "  pm.expect(body.code).to.match(/^PN-\\d{8}-\\d{3}$/);",
+                  "});",
+                  "pm.environment.set('receiptId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouseId\": {{warehouseId}},\n  \"receiptType\": \"PURCHASE\",\n  \"documentDate\": \"{{today}}\",\n  \"supplierId\": {{supplierId}},\n  \"customerId\": null,\n  \"reason\": \"Nhập hàng kiểm thử bằng Postman\",\n  \"note\": \"\",\n  \"items\": [\n    {\n      \"productId\": {{productId}},\n      \"quantity\": 50,\n      \"unitPrice\": 12000,\n      \"note\": \"\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts?submit=false",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts"
+              ],
+              "query": [
+                {
+                  "key": "submit",
+                  "value": "false",
+                  "description": "true = lưu và gửi duyệt luôn"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2. Gửi duyệt",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Chuyển sang PENDING', () => pm.expect(pm.response.json().status).to.eql('PENDING'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}",
+                "submit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3. Duyệt phiếu (tồn kho tăng)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Chuyển sang COMPLETED', () => pm.expect(body.status).to.eql('COMPLETED'));",
+                  "pm.test('Có ghi người duyệt và thời điểm duyệt', () => {",
+                  "  pm.expect(body.approvedByName).to.be.a('string');",
+                  "  pm.expect(body.approvedAt).to.not.be.null;",
+                  "});",
+                  "// Mở lại Thẻ kho sau request này để thấy một dòng RECEIPT mới"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}",
+                "approve"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4. Sửa phiếu đã duyệt (phải thất bại)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị từ chối', () => pm.expect(pm.response.code).to.be.oneOf([400, 409]));",
+                  "pm.test('Nói rõ lý do bằng tiếng Việt', () => {",
+                  "  pm.expect(pm.response.json().message).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouseId\": {{warehouseId}},\n  \"receiptType\": \"PURCHASE\",\n  \"documentDate\": \"{{today}}\",\n  \"supplierId\": {{supplierId}},\n  \"reason\": \"Thử sửa phiếu đã hoàn tất\",\n  \"items\": [\n    { \"productId\": {{productId}}, \"quantity\": 999, \"unitPrice\": 1 }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}"
+              ]
+            },
+            "description": "Quy tắc nghiệp vụ: phiếu đã COMPLETED là bất biến. Muốn điều chỉnh thì hủy kèm lý do để hệ thống ghi giao dịch đảo ngược."
+          }
+        },
+        {
+          "name": "5. Hủy phiếu đã duyệt (ghi giao dịch đảo ngược)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Nhập sai số lượng, hủy để lập lại phiếu đúng\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}",
+                "cancel"
+              ]
+            },
+            "description": "Sau request này, mở Thẻ kho sẽ thấy thêm một dòng REVERSAL. Giao dịch cũ KHÔNG bị xóa."
+          }
+        },
+        {
+          "name": "Từ chối phiếu (kèm lý do)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Đơn giá không khớp hợp đồng, đề nghị kiểm tra lại\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}",
+                "reject"
+              ]
+            },
+            "description": "Chỉ từ chối được phiếu đang ở trạng thái Chờ duyệt. Nếu chạy tuần tự cả thư mục, phiếu {{receiptId}} đã bị hủy ở bước 5 nên request này trả 400 - đó là hành vi đúng. Muốn thử thật: chạy lại bước 1 và 2 để có một phiếu Chờ duyệt mới, rồi chạy request này."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('Chuyển sang REJECTED và lưu lý do', () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql('REJECTED');",
+                  "    pm.expect(body.rejectReason).to.be.a('string').and.not.empty;",
+                  "  });",
+                  "} else {",
+                  "  pm.test('Phiếu không ở trạng thái Chờ duyệt thì bị chặn', () => {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chi tiết phiếu nhập",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Xóa phiếu nháp",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}"
+              ]
+            },
+            "description": "Chỉ xóa được phiếu ở trạng thái Nháp. Phiếu đã gửi duyệt hoặc đã hoàn tất thì không xóa được - phải hủy kèm lý do để giữ dấu vết. Nếu chạy tuần tự cả thư mục, request này trả 400 vì phiếu {{receiptId}} đã hoàn tất rồi bị hủy."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 204) {",
+                  "  pm.test('Xóa được phiếu nháp', () => pm.expect(true).to.be.true);",
+                  "} else {",
+                  "  pm.test('Phiếu không phải nháp thì không xóa được', () => {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "    pm.expect(pm.response.json().message).to.be.a('string').and.not.empty;",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phiếu xuất kho",
+      "item": [
+        {
+          "name": "Kiểm tra tồn trước khi lưu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  { \"productId\": {{productId}}, \"quantity\": 5 }\n]"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues/check-stock?warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues",
+                "check-stock"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                }
+              ]
+            },
+            "description": "Màn hình lập phiếu gọi API này để cảnh báo ngay khi nhập quá tồn, nhưng kiểm tra THẬT vẫn nằm ở bước duyệt (sau khi khóa dòng)."
+          }
+        },
+        {
+          "name": "1. Tạo phiếu xuất và gửi duyệt luôn",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('today', new Date().toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo thành công', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mã phiếu theo định dạng PX-yyyyMMdd-xxx', () => {",
+                  "  pm.expect(body.code).to.match(/^PX-\\d{8}-\\d{3}$/);",
+                  "});",
+                  "pm.environment.set('issueId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouseId\": {{warehouseId}},\n  \"issueType\": \"SALE\",\n  \"documentDate\": \"{{today}}\",\n  \"customerId\": {{customerId}},\n  \"supplierId\": null,\n  \"reason\": \"Xuất bán kiểm thử bằng Postman\",\n  \"note\": \"\",\n  \"items\": [\n    {\n      \"productId\": {{productId}},\n      \"quantity\": 3,\n      \"note\": \"\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues?submit=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues"
+              ],
+              "query": [
+                {
+                  "key": "submit",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Người lập KHÔNG nhập đơn giá xuất: hệ thống tự dùng giá vốn bình quân tại thời điểm duyệt."
+          }
+        },
+        {
+          "name": "2. Duyệt phiếu xuất (tồn kho giảm)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Chuyển sang COMPLETED', () => pm.expect(body.status).to.eql('COMPLETED'));",
+                  "pm.test('Có giá trị phiếu tính theo giá vốn', () => {",
+                  "  pm.expect(Number(body.totalAmount)).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues/{{issueId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues",
+                "{{issueId}}",
+                "approve"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3. Lưu nháp vượt tồn (vẫn lưu được)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('today', new Date().toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lưu nháp thành công dù số lượng vượt tồn', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Trạng thái là DRAFT', () => pm.expect(body.status).to.eql('DRAFT'));",
+                  "pm.environment.set('overIssueId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouseId\": {{warehouseId}},\n  \"issueType\": \"SALE\",\n  \"documentDate\": \"{{today}}\",\n  \"customerId\": {{customerId}},\n  \"reason\": \"Thử xuất vượt tồn\",\n  \"items\": [\n    { \"productId\": {{productId}}, \"quantity\": 9999999 }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues?submit=false",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues"
+              ],
+              "query": [
+                {
+                  "key": "submit",
+                  "value": "false"
+                }
+              ]
+            },
+            "description": "Phiếu NHÁP không đụng tới tồn kho nên lưu được kể cả khi số lượng vượt tồn. Nhờ vậy nhân viên có thể nhập dần một phiếu dài rồi sửa lại sau, không bị chặn giữa lúc đang nhập."
+          }
+        },
+        {
+          "name": "4. Gửi duyệt phiếu vượt tồn (bị chặn)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị chặn với 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('Mã lỗi là INSUFFICIENT_STOCK', () => pm.expect(body.code).to.eql('INSUFFICIENT_STOCK'));",
+                  "pm.test('Thông điệp nêu rõ SKU, cần bao nhiêu, còn bao nhiêu', () => {",
+                  "  pm.expect(body.message).to.include('Không đủ tồn kho để xuất');",
+                  "});",
+                  "pm.test('Có danh sách chi tiết mặt hàng thiếu để giao diện vẽ bảng', () => {",
+                  "  const shortages = body.details.shortages;",
+                  "  pm.expect(shortages).to.be.an('array').and.not.empty;",
+                  "  pm.expect(shortages[0]).to.have.property('sku');",
+                  "  pm.expect(shortages[0]).to.have.property('requested');",
+                  "  pm.expect(shortages[0]).to.have.property('available');",
+                  "  pm.expect(Number(shortages[0].requested)).to.be.above(Number(shortages[0].available));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues/{{overIssueId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues",
+                "{{overIssueId}}",
+                "submit"
+              ]
+            },
+            "description": "Quy tắc nghiệp vụ quan trọng nhất của hệ thống: tồn kho không bao giờ được âm.\n\nHệ thống kiểm tra tồn ở HAI chỗ: lúc gửi duyệt (để báo sớm cho nhân viên) và lúc duyệt (sau khi đã khóa dòng tồn). Chỗ thứ hai mới là chỗ bảo đảm đúng khi hai người duyệt cùng lúc: tình huống đó có integration test riêng là ConcurrentIssueIntegrationTest.haiPhieuXuatVuotTon_chiMotThanhCong."
+          }
+        },
+        {
+          "name": "5. Xóa phiếu nháp vừa thử (dọn dẹp)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues/{{overIssueId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues",
+                "{{overIssueId}}"
+              ]
+            },
+            "description": "Dọn phiếu nháp để chạy lại bộ sưu tập không để lại rác trong danh sách."
+          }
+        },
+        {
+          "name": "Danh sách phiếu xuất",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-issues?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-issues"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Kiểm kê kho",
+      "item": [
+        {
+          "name": "1. Tạo đợt kiểm kê",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('today', new Date().toISOString().slice(0, 10));",
+                  "",
+                  "// Mỗi kho chỉ được có MỘT đợt kiểm kê chưa hoàn tất. Nếu lần chạy trước để lại",
+                  "// một đợt đang mở, request này sẽ bị từ chối. Tự hủy đợt cũ để bộ sưu tập",
+                  "// chạy lại được nhiều lần mà không phải vào giao diện dọn tay.",
+                  "const base = pm.environment.get('baseUrl');",
+                  "const token = pm.environment.get('accessToken');",
+                  "const warehouseId = pm.environment.get('warehouseId');",
+                  "pm.sendRequest(",
+                  "  {",
+                  "    url: base + '/api/stocktakes?warehouseId=' + warehouseId + '&page=0&size=50',",
+                  "    method: 'GET',",
+                  "    header: { Authorization: 'Bearer ' + token },",
+                  "  },",
+                  "  (err, res) => {",
+                  "    if (err || res.code !== 200) {",
+                  "      return;",
+                  "    }",
+                  "    const dangMo = (res.json().content || []).filter((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED');",
+                  "    dangMo.forEach((s) => {",
+                  "      pm.sendRequest({",
+                  "        url: base + '/api/stocktakes/' + s.id + '/cancel',",
+                  "        method: 'PUT',",
+                  "        header: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },",
+                  "        body: { mode: 'raw', raw: JSON.stringify({ reason: 'Hủy tự động trước khi chạy lại bộ sưu tập Postman' }) },",
+                  "      });",
+                  "    });",
+                  "  },",
+                  ");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.environment.set('stocktakeId', body.id);",
+                  "  if (body.items && body.items.length > 0) {",
+                  "    pm.environment.set('stocktakeItemId', body.items[0].id);",
+                  "  }",
+                  "  pm.test('Mã theo định dạng KK-yyyyMMdd-xxx', () => {",
+                  "    pm.expect(body.code).to.match(/^KK-\\d{8}-\\d{3}$/);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouseId\": {{warehouseId}},\n  \"documentDate\": \"{{today}}\",\n  \"categoryId\": null,\n  \"note\": \"Kiểm kê kiểm thử bằng Postman\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stocktakes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stocktakes"
+              ]
+            },
+            "description": "categoryId = null nghĩa là kiểm kê toàn kho. Hệ thống chụp lại tồn hệ thống của từng sản phẩm ngay lúc tạo."
+          }
+        },
+        {
+          "name": "2. Nhập số đếm thực tế",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"itemId\": {{stocktakeItemId}},\n      \"actualQuantity\": 42,\n      \"note\": \"Đếm tay, có 1 thùng bị móp\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/stocktakes/{{stocktakeId}}/count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stocktakes",
+                "{{stocktakeId}}",
+                "count"
+              ]
+            },
+            "description": "Gọi được nhiều lần, phù hợp khi nhân viên đếm dần trên điện thoại."
+          }
+        },
+        {
+          "name": "3. Gửi duyệt (chưa đếm đủ sẽ bị chặn)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stocktakes/{{stocktakeId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stocktakes",
+                "{{stocktakeId}}",
+                "submit"
+              ]
+            },
+            "description": "Chạy ngay sau bước 2 thì request này PHẢI bị chặn, vì bước 2 chỉ nhập số đếm cho một mặt hàng. Hệ thống bắt buộc đếm đủ mọi mặt hàng: nếu cho gửi duyệt khi còn bỏ trống, phần bỏ trống sẽ bị hiểu thành 0 và điều chỉnh sai cả kho.\n\nMuốn đi tiếp tới bước 4, hãy nhập số đếm cho toàn bộ mặt hàng trên giao diện web (Kiểm kê kho -> mở đợt -> nhập số thực tế) rồi quay lại chạy bước 3 và 4."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị chặn vì chưa đếm đủ', () => pm.response.to.have.status(400));",
+                  "pm.test('Nói rõ còn bao nhiêu mặt hàng chưa đếm', () => {",
+                  "  pm.expect(pm.response.json().message).to.match(/chưa nhập số thực tế/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Duyệt (điều chỉnh tồn theo thực tế)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stocktakes/{{stocktakeId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stocktakes",
+                "{{stocktakeId}}",
+                "approve"
+              ]
+            },
+            "description": "Chỉ chạy được khi đợt kiểm kê đang ở trạng thái Chờ duyệt, tức là đã đếm đủ và đã gửi duyệt thành công ở bước 3. Nếu chạy ngay sau bước 3 thất bại thì request này trả 400 \"Chỉ duyệt được đợt kiểm kê đang Chờ duyệt\" - đó là hành vi đúng.\n\nKhi duyệt thành công: chỉ các dòng CÓ chênh lệch mới sinh giao dịch ADJUSTMENT, giá vốn không đổi vì hàng vẫn là hàng cũ, chỉ số lượng được sửa cho khớp thực tế."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('Đợt kiểm kê chuyển sang COMPLETED', () => {",
+                  "    pm.expect(pm.response.json().status).to.eql('COMPLETED');",
+                  "  });",
+                  "} else {",
+                  "  pm.test('Nếu chưa đếm đủ thì bị chặn đúng cách', () => {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Danh sách đợt kiểm kê",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stocktakes?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stocktakes"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Báo cáo và xuất file",
+      "item": [
+        {
+          "name": "Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Báo cáo nhập - xuất - tồn",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/inventory?fromDate={{fromDate}}&toDate={{toDate}}&warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "fromDate",
+                  "value": "{{fromDate}}",
+                  "description": "Bắt buộc, dạng yyyy-MM-dd"
+                },
+                {
+                  "key": "toDate",
+                  "value": "{{toDate}}",
+                  "description": "Bắt buộc, dạng yyyy-MM-dd"
+                },
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}",
+                  "description": "Bỏ trống = mọi kho mình được xem"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Mỗi dòng gồm: tồn đầu kỳ, nhập trong kỳ, xuất trong kỳ, tồn cuối kỳ. Dữ liệu tính từ sổ stock_transactions nên luôn khớp với thẻ kho."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Báo cáo nhập - xuất - tồn bắt buộc có khoảng thời gian.",
+                  "// Mặc định lấy từ đầu tháng này tới hôm nay.",
+                  "const today = new Date();",
+                  "pm.environment.set('toDate', today.toISOString().slice(0, 10));",
+                  "const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);",
+                  "pm.environment.set('fromDate', firstDay.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Có danh sách dòng báo cáo', () => pm.expect(body.rows).to.be.an('array'));",
+                  "",
+                  "// Kiểm tra công thức của báo cáo ngay trên dữ liệu trả về.",
+                  "// Đây là cách phát hiện sớm nếu truy vấn báo cáo bị sai: số liệu phải",
+                  "// tự khớp với nhau trên TỪNG dòng, không chỉ ở dòng tổng.",
+                  "pm.test('Mọi dòng: tồn cuối kỳ = tồn đầu kỳ + nhập - xuất', () => {",
+                  "  (body.rows || []).forEach((r) => {",
+                  "    const tinh = Number(r.openingQuantity) + Number(r.receivedQuantity) - Number(r.issuedQuantity);",
+                  "    pm.expect(Math.abs(tinh - Number(r.closingQuantity)), 'lệch ở ' + r.sku).to.be.below(0.001);",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test('Dòng tổng khớp với tổng các dòng', () => {",
+                  "  const tong = (key) => (body.rows || []).reduce((s, r) => s + Number(r[key]), 0);",
+                  "  pm.expect(Math.abs(tong('closingQuantity') - Number(body.totalClosingQuantity))).to.be.below(0.001);",
+                  "  pm.expect(Math.abs(tong('receivedQuantity') - Number(body.totalReceivedQuantity))).to.be.below(0.001);",
+                  "  pm.expect(Math.abs(tong('issuedQuantity') - Number(body.totalIssuedQuantity))).to.be.below(0.001);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Xuất Excel - báo cáo nhập xuất tồn",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Báo cáo nhập - xuất - tồn bắt buộc có khoảng thời gian.",
+                  "// Mặc định lấy từ đầu tháng này tới hôm nay.",
+                  "const today = new Date();",
+                  "pm.environment.set('toDate', today.toISOString().slice(0, 10));",
+                  "const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);",
+                  "pm.environment.set('fromDate', firstDay.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Là file Excel thật (xlsx là file zip, bắt đầu bằng PK)', () => {",
+                  "  const bytes = pm.response.stream;",
+                  "  pm.expect(bytes[0]).to.eql(0x50);",
+                  "  pm.expect(bytes[1]).to.eql(0x4b);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/inventory/excel?fromDate={{fromDate}}&toDate={{toDate}}&warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "inventory",
+                "excel"
+              ],
+              "query": [
+                {
+                  "key": "fromDate",
+                  "value": "{{fromDate}}",
+                  "description": "Bắt buộc, dạng yyyy-MM-dd"
+                },
+                {
+                  "key": "toDate",
+                  "value": "{{toDate}}",
+                  "description": "Bắt buộc, dạng yyyy-MM-dd"
+                },
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}",
+                  "description": "Bỏ trống = mọi kho mình được xem"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Trong Postman bấm Save Response -> Save to a file để mở bằng Excel."
+          }
+        },
+        {
+          "name": "Xuất PDF - báo cáo nhập xuất tồn",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Báo cáo nhập - xuất - tồn bắt buộc có khoảng thời gian.",
+                  "// Mặc định lấy từ đầu tháng này tới hôm nay.",
+                  "const today = new Date();",
+                  "pm.environment.set('toDate', today.toISOString().slice(0, 10));",
+                  "const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);",
+                  "pm.environment.set('fromDate', firstDay.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Là file PDF thật', () => {",
+                  "  pm.expect(pm.response.text().startsWith('%PDF-')).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/inventory/pdf?fromDate={{fromDate}}&toDate={{toDate}}&warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "inventory",
+                "pdf"
+              ],
+              "query": [
+                {
+                  "key": "fromDate",
+                  "value": "{{fromDate}}",
+                  "description": "Bắt buộc, dạng yyyy-MM-dd"
+                },
+                {
+                  "key": "toDate",
+                  "value": "{{toDate}}",
+                  "description": "Bắt buộc, dạng yyyy-MM-dd"
+                },
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}",
+                  "description": "Bỏ trống = mọi kho mình được xem"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "PDF nhúng font Noto Sans nên dấu tiếng Việt hiện đúng, không bị ô vuông."
+          }
+        },
+        {
+          "name": "Hàng chậm luân chuyển",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/slow-moving?warehouseId={{warehouseId}}&days=60&page=0&size=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "slow-moving"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                },
+                {
+                  "key": "days",
+                  "value": "60"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "50"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Gợi ý nhập hàng",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/replenishment?warehouseId={{warehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "replenishment"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                }
+              ]
+            },
+            "description": "Công thức: lượng cần nhập = tốc độ bán ngày x (thời gian chờ hàng + số ngày đệm) + mức tồn tối thiểu - tồn hiện tại."
+          }
+        },
+        {
+          "name": "Biểu đồ xu hướng nhập - xuất",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/replenishment/trend?warehouseId={{warehouseId}}&productId={{productId}}&days=30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "replenishment",
+                "trend"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{warehouseId}}"
+                },
+                {
+                  "key": "productId",
+                  "value": "{{productId}}"
+                },
+                {
+                  "key": "days",
+                  "value": "30"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "In phiếu nhập ra PDF",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/print/stock-receipts/{{receiptId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "print",
+                "stock-receipts",
+                "{{receiptId}}"
+              ]
+            },
+            "description": "Phiếu in có số tiền bằng chữ tiếng Việt và chỗ ký của ba bên."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Thông báo",
+      "item": [
+        {
+          "name": "Danh sách thông báo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "unreadOnly",
+                  "value": "false",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Số thông báo chưa đọc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "unread-count"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Đánh dấu đã đọc tất cả",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "read-all"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Kênh thông báo trực tiếp (SSE)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/stream?token={{accessToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "stream"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}"
+                }
+              ]
+            },
+            "description": "Kết nối mở liên tục. Postman không hiển thị tốt luồng SSE, nên đây chỉ để kiểm tra kết nối trả 200; xem hiệu quả thật trên giao diện web (chuông thông báo tự nhảy số).\n\nKHÔNG chạy request này bằng Newman: kết nối SSE mở vô hạn nên Newman sẽ treo. Nếu phải chạy cả thư mục bằng Newman, thêm --timeout-request 10000."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Người dùng và hệ thống",
+      "item": [
+        {
+          "name": "Danh sách người dùng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('Không bao giờ trả về mật khẩu', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include('passwordHash');",
+                  "});",
+                  "if (body.content && body.content.length > 0) {",
+                  "  pm.environment.set('userId', body.content[body.content.length - 1].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tạo người dùng",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"nv{{runSuffix}}\",\n  \"email\": \"nv{{runSuffix}}@smartstock.local\",\n  \"password\": \"MatKhau@123\",\n  \"fullName\": \"Nguyễn Văn Kiểm Thử\",\n  \"phone\": \"0987654321\",\n  \"role\": \"STAFF\",\n  \"warehouseIds\": [\n    {{warehouseId}}\n  ],\n  \"mustChangePassword\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            },
+            "description": "ADMIN đặt mật khẩu ban đầu. mustChangePassword = true buộc người dùng tự đổi mật khẩu ở lần đăng nhập đầu tiên, nên ADMIN không cần biết mật khẩu lâu dài của người khác."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mã danh mục là UNIQUE trong cơ sở dữ liệu. Nếu viết cứng \"LH-TEST\" thì",
+                  "// lần chạy thứ hai sẽ bị từ chối với \"Mã đã tồn tại\". Sinh hậu tố theo",
+                  "// thời gian để bộ sưu tập chạy lại được nhiều lần.",
+                  "pm.environment.set('runSuffix', String(Date.now()).slice(-6));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Tạo thành công', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('Phản hồi không chứa mật khẩu', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include('MatKhau@123');",
+                  "  pm.expect(pm.response.text()).to.not.include('passwordHash');",
+                  "});",
+                  "pm.test('Bị buộc đổi mật khẩu lần đăng nhập đầu', () => {",
+                  "  pm.expect(body.mustChangePassword).to.be.true;",
+                  "});",
+                  "// Lưu id người dùng VỪA TẠO để hai request khóa/mở khóa dùng.",
+                  "// Không dùng id của admin: hệ thống không cho tự khóa chính mình.",
+                  "pm.environment.set('userId', body.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Khóa người dùng",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}/lock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}",
+                "lock"
+              ]
+            },
+            "description": "Hệ thống không có API xóa người dùng: xóa sẽ làm mất người tạo của các phiếu cũ. Chỉ khóa. Dùng userId của người dùng vừa tạo ở request trên — ADMIN không tự khóa được chính mình."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Khóa thành công', () => pm.response.to.have.status(200));",
+                  "pm.test('Trạng thái chuyển sang LOCKED', () => {",
+                  "  pm.expect(pm.response.json().status).to.eql('LOCKED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mở khóa người dùng",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}/unlock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}",
+                "unlock"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Mở khóa thành công', () => pm.response.to.have.status(200));",
+                  "pm.test('Trạng thái về ACTIVE', () => pm.expect(pm.response.json().status).to.eql('ACTIVE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Đặt lại mật khẩu cho người dùng",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"newPassword\": \"MatKhauMoi@123\",\n  \"mustChangePassword\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}",
+                "reset-password"
+              ]
+            },
+            "description": "Dùng khi người dùng quên mật khẩu và không truy cập được email. mustChangePassword = true để họ phải tự đặt lại ngay."
+          }
+        },
+        {
+          "name": "Hồ sơ cá nhân",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "profile"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cấu hình hệ thống",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Nhật ký hoạt động",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/audit-logs?page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "action",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "username",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tải ảnh lên",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Chọn một ảnh JPG/PNG dưới 2 MB"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/files/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "files",
+                "upload"
+              ]
+            },
+            "description": "PHẢI chọn file trong tab Body -> form-data trước khi gửi, nếu không sẽ trả 400 \"thiếu dữ liệu bắt buộc\". Request này không chạy được bằng Newman vì không có file đính kèm."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Kiểm thử phân quyền",
+      "description": "Chạy CẢ THƯ MỤC này bằng Collection Runner. Các request đi theo trình tự: đăng nhập STAFF, thử những việc STAFF không được làm, rồi đăng nhập lại admin.\n\nĐây là bằng chứng cho phần phân quyền của báo cáo: backend tự chặn, không phụ thuộc vào việc giao diện ẩn nút.",
+      "item": [
+        {
+          "name": "1. Đăng nhập bằng nhanvien (STAFF)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập thành công', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('currentRole', body.user.role);",
+                  "pm.test('Vai trò là STAFF', () => pm.expect(body.user.role).to.eql('STAFF'));",
+                  "pm.environment.set('staffWarehouseId', body.user.warehouses[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"nhanvien\",\n  \"password\": \"Nhanvien@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2. STAFF xem tồn kho: KHÔNG được thấy giá vốn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Vẫn xem được tồn kho', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().content;",
+                  "pm.test('Có dữ liệu để kiểm tra', () => pm.expect(rows.length).to.be.above(0));",
+                  "pm.test('Mọi dòng đều KHÔNG có giá vốn', () => {",
+                  "  rows.forEach((r) => {",
+                  "    pm.expect(r.avgCost, 'avgCost của ' + r.sku).to.be.oneOf([null, undefined]);",
+                  "    pm.expect(r.stockValue, 'stockValue của ' + r.sku).to.be.oneOf([null, undefined]);",
+                  "  });",
+                  "});",
+                  "pm.test('Nhưng vẫn thấy số lượng tồn', () => {",
+                  "  pm.expect(rows[0].quantity).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory?warehouseId={{staffWarehouseId}}&page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "warehouseId",
+                  "value": "{{staffWarehouseId}}"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3. STAFF duyệt phiếu: phải bị từ chối 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị từ chối (403)', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stock-receipts/{{receiptId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stock-receipts",
+                "{{receiptId}}",
+                "approve"
+              ]
+            },
+            "description": "Giao diện của STAFF không có nút Duyệt, nhưng kể cả gọi thẳng API vẫn bị chặn ở backend."
+          }
+        },
+        {
+          "name": "4. STAFF quản lý người dùng: phải bị từ chối 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị từ chối (403)', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5. STAFF xem nhật ký hoạt động: phải bị từ chối 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị từ chối (403)', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/audit-logs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "audit-logs"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6. STAFF xem kho KHÔNG được gán: phải bị từ chối",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Bị từ chối (403) chứ không trả dữ liệu', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([403, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory/stock-card?productId={{productId}}&warehouseId={{otherWarehouseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory",
+                "stock-card"
+              ],
+              "query": [
+                {
+                  "key": "productId",
+                  "value": "{{productId}}"
+                },
+                {
+                  "key": "warehouseId",
+                  "value": "{{otherWarehouseId}}",
+                  "description": "Id một kho mà nhanvien KHÔNG được gán (xem biến môi trường)"
+                }
+              ]
+            },
+            "description": "Không bao giờ tin tham số warehouseId do frontend gửi. Service luôn gọi warehouseAccessGuard.requireAccess()."
+          }
+        },
+        {
+          "name": "7. Không có token: phải bị từ chối 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8. Token bị sửa: phải bị từ chối 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Không tiết lộ chi tiết kỹ thuật của token', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include('JWT signature');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer eyJhbGciOiJIUzI1NiJ9.bi-phai-sua.chu-ky-sai"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/inventory",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "inventory"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9. Đăng nhập lại bằng admin (trả môi trường về ban đầu)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Đăng nhập thành công', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('currentRole', body.user.role);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Admin@123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

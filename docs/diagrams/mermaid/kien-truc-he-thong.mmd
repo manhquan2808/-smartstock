@@ -1,0 +1,62 @@
+%% Kiến trúc hệ thống SmartStock
+flowchart TB
+    PC["Người dùng<br/>(máy tính)"]
+    MB["Người dùng<br/>(điện thoại)"]
+
+    subgraph NETLIFY["Netlify - CDN tĩnh (gói free)"]
+        FE["Frontend<br/>React 18 + Vite + TypeScript<br/>Ant Design 5<br/><i>build ra HTML/CSS/JS tĩnh</i>"]
+    end
+
+    subgraph RENDER["Render - Docker (gói free)"]
+        subgraph BE["Backend - Spring Boot 3.3 / Java 21"]
+            direction TB
+            CTRL["Controller<br/>REST API + Swagger"]
+            SVC["Service<br/>nghiệp vụ, @Transactional"]
+            REPO["Repository<br/>Spring Data JPA"]
+            SEC["Security<br/>JWT + phân quyền theo kho"]
+            SCHED["Scheduler<br/>email tồn thấp 07:00"]
+            SEC -.->|"lọc request,<br/>kiểm tra quyền"| CTRL
+            CTRL --> SVC
+            SVC --> REPO
+        end
+    end
+
+    DB[("Aiven for MySQL 8 (gói free)<br/>Schema do Flyway quản lý V1..V7")]
+    CLOUD["Cloudinary<br/>lưu ảnh (gói free)"]
+    GMAIL["Gmail SMTP<br/>App Password"]
+
+    PC --> FE
+    MB --> FE
+    FE -->|"HTTPS - REST API JSON<br/>JWT Bearer token"| CTRL
+    CTRL -.->|"Server-Sent Events<br/>thông báo realtime"| FE
+    REPO -->|"JDBC (SSL bắt buộc)"| DB
+    SVC -->|"tải ảnh lên"| CLOUD
+    FE -->|"tải ảnh xuống qua CDN"| CLOUD
+    SVC -->|SMTP| GMAIL
+    SCHED -->|"SMTP (bất đồng bộ)"| GMAIL
+
+    subgraph DEV["Môi trường phát triển - máy cá nhân Windows"]
+        direction TB
+        VITE["Vite dev server :5173"]
+        BEDEV["Spring Boot :8080<br/>mvnw spring-boot:run"]
+        MYSQLDEV[("MySQL 8 :3306<br/>Docker")]
+        MAILPIT["Mailpit<br/>:1025 SMTP / :8025 Web"]
+        VITE -->|"proxy /api và /uploads<br/>(tránh vướng CORS)"| BEDEV
+        BEDEV --> MYSQLDEV
+        BEDEV -->|"email vào hộp thư ảo"| MAILPIT
+    end
+
+    N1["Cấu hình bắt buộc khi frontend/backend khác domain:<br/>• APP_CORS_ALLOWED_ORIGINS chứa domain Netlify<br/>• Cookie refresh token: SameSite=None + Secure=true"]
+    N2["Gói free của Render 'ngủ' sau 15 phút không dùng<br/>và có ổ đĩa tạm, nên ảnh phải lưu Cloudinary"]
+    N3["docker compose --profile dev up -d chỉ chạy<br/>MySQL + Mailpit (~600 MB RAM), phù hợp máy 8 GB.<br/>Profile 'full' chạy toàn bộ bằng container."]
+
+    FE --- N1
+    BE --- N2
+    DEV --- N3
+
+    classDef note fill:#fef9c3,stroke:#a16207,stroke-dasharray: 4 3,text-align:left;
+    classDef user fill:#dbeafe,stroke:#1d4ed8;
+    classDef ext fill:#f1f5f9,stroke:#64748b;
+    class N1,N2,N3 note;
+    class PC,MB user;
+    class CLOUD,GMAIL ext;

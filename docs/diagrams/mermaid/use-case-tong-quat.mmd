@@ -1,0 +1,58 @@
+%% Use case tổng quát - SmartStock
+%% Mermaid chưa có loại biểu đồ use case riêng, nên dùng flowchart:
+%% hình tròn (stadium) = use case, hình chữ nhật = tác nhân.
+flowchart LR
+    ADMIN([ADMIN<br/>Quản trị hệ thống])
+    MANAGER([MANAGER<br/>Quản lý kho])
+    STAFF([STAFF<br/>Nhân viên kho])
+
+    subgraph HT["Hệ thống SmartStock"]
+        direction TB
+        UC01(["UC01 - Đăng nhập / Đăng xuất"])
+        UC02(["UC02 - Quên và đặt lại mật khẩu"])
+        UC03(["UC03 - Quản lý người dùng"])
+        UC04(["UC04 - Quản lý kho / chi nhánh"])
+        UC05(["UC05 - Quản lý danh mục<br/>loại hàng, ĐVT, NCC, khách hàng"])
+        UC06(["UC06 - Quản lý sản phẩm"])
+        UC07(["UC07 - Lập phiếu nhập kho"])
+        UC08(["UC08 - Duyệt / từ chối phiếu nhập"])
+        UC09(["UC09 - Lập phiếu xuất kho"])
+        UC10(["UC10 - Duyệt / từ chối phiếu xuất"])
+        UC11(["UC11 - Kiểm kê kho"])
+        UC12(["UC12 - Tra cứu tồn kho và thẻ kho"])
+        UC13(["UC13 - Xem báo cáo và dashboard"])
+        UC14(["UC14 - Xuất Excel / PDF"])
+        UC15(["UC15 - Xem nhật ký hoạt động"])
+    end
+
+    STAFF --> UC01
+    STAFF --> UC02
+    STAFF --> UC07
+    STAFF --> UC09
+    STAFF --> UC11
+    STAFF --> UC12
+
+    MANAGER --> UC01
+    MANAGER --> UC05
+    MANAGER --> UC06
+    MANAGER --> UC07
+    MANAGER --> UC08
+    MANAGER --> UC09
+    MANAGER --> UC10
+    MANAGER --> UC11
+    MANAGER --> UC12
+    MANAGER --> UC13
+    MANAGER --> UC14
+
+    ADMIN --> UC03
+    ADMIN --> UC04
+    ADMIN --> UC15
+    ADMIN -.->|"kế thừa toàn bộ quyền của MANAGER"| MANAGER
+
+    UC07 -.->|include| UC12
+    UC09 -.->|include| UC12
+    UC13 -.->|extend| UC14
+
+    classDef actor fill:#dbeafe,stroke:#1d4ed8,stroke-width:2px;
+    classDef uc fill:#f8fafc,stroke:#64748b;
+    class ADMIN,MANAGER,STAFF actor;

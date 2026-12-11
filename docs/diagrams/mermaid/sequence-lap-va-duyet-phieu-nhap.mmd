@@ -1,0 +1,74 @@
+%% Sequence - Lập và duyệt phiếu nhập kho
+sequenceDiagram
+    autonumber
+    actor Staff as Nhân viên kho
+    actor Manager as Quản lý kho
+    participant UI as React<br/>(DocumentFormPage)
+    participant Ctrl as StockReceipt<br/>Controller
+    participant Svc as StockReceipt<br/>Service
+    participant Seq as DocumentSequence<br/>Service
+    participant Inv as Inventory<br/>Service
+    participant DB as MySQL
+    participant Noti as Document<br/>Notifier
+    participant Mail as MailService<br/>(@Async)
+
+    rect rgb(240, 249, 255)
+    Note over Staff, Mail: 1. Lập phiếu và gửi duyệt
+    Staff->>UI: Điền phiếu, bấm "Lưu và gửi duyệt"
+    UI->>Ctrl: POST /api/stock-receipts?submit=true
+    Ctrl->>Ctrl: @Valid kiểm tra DTO (SL > 0, đơn giá >= 0)
+    Ctrl->>Svc: create(request, submit=true)
+    Svc->>Svc: warehouseAccessGuard.requireAccess(warehouseId)
+    Note right of Svc: Kiểm tra người dùng được gán kho này
+    Svc->>Svc: validatePartnerAndReason()
+    Svc->>Seq: nextCode("PN", documentDate)
+    Seq->>DB: SELECT ... FOR UPDATE (document_sequences)
+    DB-->>Seq: last_number = 12
+    Seq->>DB: UPDATE last_number = 13
+    Seq-->>Svc: "PN-20261101-013"
+    Note right of Seq: Giao dịch RIÊNG (REQUIRES_NEW)<br/>nên mã không bị cấp trùng
+    Svc->>DB: INSERT stock_receipts + stock_receipt_items
+    Svc->>DB: UPDATE status = PENDING
+    Svc->>Noti: notifyPendingApproval(...)
+    Noti->>DB: INSERT notifications (cho từng người duyệt)
+    Noti->>Mail: sendPendingDocumentEmail()
+    Note right of Mail: @Async: gửi ở luồng nền.<br/>Lỗi SMTP KHÔNG rollback nghiệp vụ
+    Svc-->>Ctrl: DocumentDetailResponse
+    Ctrl-->>UI: 201 Created
+    UI-->>Staff: "Đã lập và gửi duyệt phiếu PN-..."
+    end
+
+    rect rgb(254, 252, 232)
+    Note over Noti, Manager: 2. Thông báo realtime
+    Noti-->>Manager: Sự kiện SSE "notification"
+    Note right of Manager: Chuông thông báo nhảy số,<br/>không cần tải lại trang
+    end
+
+    rect rgb(240, 253, 244)
+    Note over Manager, DB: 3. Quản lý duyệt phiếu
+    Manager->>UI: Bấm "Duyệt"
+    UI->>Ctrl: PUT /api/stock-receipts/{id}/approve
+    Ctrl->>Svc: approve(id)
+    Svc->>Svc: requireApprovalRight() + kiểm tra status == PENDING
+    Note right of Svc: Phải là ADMIN/MANAGER<br/>và được gán kho của phiếu
+
+    Svc->>Inv: applyReceipt(movements)
+    Inv->>Inv: sortByProductId(movements)
+    Note right of Inv: Chống deadlock:<br/>mọi nơi khóa cùng thứ tự
+    loop với mỗi dòng hàng
+        Inv->>DB: SELECT ... FOR UPDATE (inventories)
+        DB-->>Inv: dòng tồn (đã khóa)
+        Inv->>Inv: calculateWeightedAverageCost()
+        Inv->>DB: UPDATE inventories (quantity, avg_cost)
+        Inv->>DB: INSERT stock_transactions (RECEIPT, balance_after)
+    end
+    Inv-->>Svc: danh sách giao dịch đã ghi
+    Svc->>DB: UPDATE stock_receipts (COMPLETED, approvedBy, approvedAt)
+    Note right of DB: Commit: tồn kho, giá vốn, sổ giao dịch<br/>và trạng thái phiếu cùng thay đổi.<br/>Có lỗi -> rollback toàn bộ
+
+    Svc->>Noti: notifyCreator("Phiếu đã được duyệt")
+    Svc->>Noti: checkLowStockAfterChange()
+    Svc-->>Ctrl: DocumentDetailResponse (COMPLETED)
+    Ctrl-->>UI: 200 OK
+    UI-->>Manager: "Đã duyệt phiếu. Tồn kho đã cập nhật."
+    end

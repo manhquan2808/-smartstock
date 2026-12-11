@@ -1,0 +1,31 @@
+%% Hoat dong xuat kho - phan 2: duyet phieu, kiem tra ton va tru ton
+flowchart TB
+    prev(["Từ phần 1: phiếu ở trạng thái PENDING"]) --> a7["Quản lý mở phiếu"]
+    a7 --> d2{"Quyết định"}
+    d2 -->|"Từ chối"| a8["Nhập lý do -> REJECTED"]
+    a8 --> stop1(["Kết thúc"])
+    d2 -->|"Duyệt"| tx
+
+    subgraph tx["Trong MỘT giao dịch cơ sở dữ liệu"]
+        direction TB
+        t1["Sắp dòng theo product_id tăng dần"]
+        t1 --> t2["Khóa TẤT CẢ dòng tồn liên quan<br/>SELECT ... FOR UPDATE"]
+        t2 --> t3["Lượt 1: so sánh tồn với yêu cầu,<br/>thu thập TOÀN BỘ mặt hàng thiếu"]
+        t3 --> t4{"Có mặt hàng nào thiếu?"}
+        t4 -->|Có| t5["throw InsufficientStockException<br/>kèm danh sách SKU, cần bao nhiêu, còn bao nhiêu"]
+        t4 -->|Không| t6["Lượt 2: trừ tồn, lấy giá vốn hiện tại<br/>làm đơn giá xuất"]
+        t6 --> t7["INSERT stock_transactions<br/>type=ISSUE, quantity_change âm"]
+        t7 --> t8["Phiếu -> COMPLETED"]
+    end
+
+    tx --> d3{"Kết quả giao dịch"}
+    d3 -->|"Có ngoại lệ"| a9["ROLLBACK toàn bộ.<br/>Phiếu vẫn ở PENDING.<br/>Hiện HTTP 400 kèm bảng thiếu hàng"]
+    a9 --> stop2(["Kết thúc - sửa số lượng hoặc nhập thêm hàng"])
+    d3 -->|"Thành công"| a10["Commit"]
+    a10 --> a11["Thông báo người lập + cảnh báo tồn thấp nếu cần"]
+    a11 --> stop3(["Kết thúc"])
+
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    classDef nxt fill:#dbeafe,stroke:#1d4ed8;
+    class t5,a9 err;
+    class prev nxt;

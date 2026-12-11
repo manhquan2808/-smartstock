@@ -1,0 +1,17 @@
+%% Hoat dong xuat kho - phan 1: lap phieu va gui duyet
+flowchart TB
+    start(["Bắt đầu"]) --> a1["Nhân viên: chọn Xuất kho -> Tạo phiếu"]
+    a1 --> a2["Chọn kho, loại phiếu, ngày, khách hàng"]
+    a2 --> a3["Thêm dòng hàng (có thể quét mã vạch)"]
+    a3 --> a4["Hệ thống hiện tồn khả dụng của từng dòng<br/>để nhân viên biết trước"]
+    a4 --> d1{"Dữ liệu dòng hợp lệ?"}
+    d1 -->|Không| e1["Chặn kèm lỗi từng dòng"]
+    e1 --> a3
+    d1 -->|Có| a5["Sinh mã PX-yyyyMMdd-xxx, lưu DRAFT"]
+    a5 --> a6["Gửi duyệt -> PENDING,<br/>thông báo người duyệt"]
+    a6 --> next(["Tiếp phần 2: duyệt phiếu"])
+
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    classDef nxt fill:#dbeafe,stroke:#1d4ed8;
+    class e1 err;
+    class next nxt;

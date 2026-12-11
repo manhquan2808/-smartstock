@@ -1,0 +1,61 @@
+%% ERD chi tiet - Nguoi dung, kho va danh muc
+erDiagram
+    users {
+        BIGINT id PK
+        VARCHAR username UK "50 ký tự"
+        VARCHAR email UK "150 ký tự"
+        VARCHAR password_hash "BCrypt"
+        VARCHAR full_name
+        VARCHAR phone
+        VARCHAR avatar_url
+        VARCHAR role "ADMIN | MANAGER | STAFF"
+        VARCHAR status "ACTIVE | LOCKED"
+        BOOLEAN must_change_password
+        INT failed_login_attempts
+        DATETIME last_login_at
+    }
+    user_warehouses {
+        BIGINT user_id PK "FK -> users"
+        BIGINT warehouse_id PK "FK -> warehouses"
+    }
+    warehouses {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        VARCHAR address
+        VARCHAR phone
+        BIGINT manager_id FK "-> users"
+        BOOLEAN active
+    }
+    categories {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        DATETIME deleted_at "xóa mềm"
+    }
+    units {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        DATETIME deleted_at "xóa mềm"
+    }
+    products {
+        BIGINT id PK
+        VARCHAR sku UK
+        VARCHAR barcode UK "có thể NULL"
+        VARCHAR name
+        BIGINT category_id FK
+        BIGINT unit_id FK
+        DECIMAL purchase_price "18,2"
+        DECIMAL sale_price "18,2"
+        DECIMAL min_stock "18,3 - mức tồn tối thiểu"
+        VARCHAR image_url
+        VARCHAR status "ACTIVE | INACTIVE"
+        DATETIME deleted_at "xóa mềm"
+    }
+
+users ||--o{ user_warehouses : "được gán"
+warehouses ||--o{ user_warehouses : "có nhân sự"
+users ||--o{ warehouses : "phụ trách (manager_id)"
+categories ||--o{ products : "phân loại"
+units ||--o{ products : "đơn vị tính"

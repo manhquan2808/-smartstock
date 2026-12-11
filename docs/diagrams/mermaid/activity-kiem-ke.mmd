@@ -1,0 +1,60 @@
+%% Sơ đồ hoạt động - Kiểm kê kho
+flowchart TB
+    start(["Bắt đầu"]) --> a1["Quản lý: tạo đợt kiểm kê<br/>(chọn kho, ngày, phạm vi)"]
+    a1 --> d1{"Kho đang có đợt<br/>kiểm kê chưa hoàn tất?"}
+    d1 -->|Có| e1["Chặn: 'Kho này đang có một đợt<br/>kiểm kê chưa hoàn tất'"]
+    e1 --> stop1(["Kết thúc"])
+    d1 -->|Không| d2{"Kho có sản phẩm nào?"}
+    d2 -->|Không| e2["Chặn: 'Kho chưa có sản phẩm nào để kiểm kê'"]
+    e2 --> stop1
+    d2 -->|Có| a2["Chụp lại số tồn hệ thống và giá vốn<br/>của từng sản phẩm"]
+    a2 --> a3["Sinh mã KK-yyyyMMdd-xxx,<br/>tạo một dòng cho mỗi sản phẩm"]
+    a3 --> loop
+
+    subgraph loop["Nhân viên đếm hàng thực tế"]
+        direction TB
+        l1["Tới vị trí hàng trong kho"]
+        l1 --> l2{"Tìm sản phẩm bằng?"}
+        l2 -->|"Quét mã vạch"| l3["Hệ thống tô sáng và cuộn tới đúng dòng"]
+        l2 -->|"Cuộn danh sách"| l4["Chọn dòng thủ công"]
+        l3 --> l5["Đếm và nhập số lượng thực tế"]
+        l4 --> l5
+        l5 --> l6["Hệ thống tính chênh lệch = thực tế - hệ thống<br/>và giá trị chênh lệch theo giá vốn"]
+        l6 --> l7{"Còn mặt hàng chưa đếm?"}
+        l7 -->|Có| l1
+    end
+
+    loop --> a4["Bấm Lưu số đếm (lưu được nhiều lần)"]
+    a4 --> d3{"Có phiếu nhập/xuất hoàn tất<br/>sau khi tạo đợt?"}
+    d3 -->|Có| a5["Cảnh báo kèm mã các phiếu đó:<br/>số tồn đã chụp không còn khớp"]
+    d3 -->|Không| a6
+    a5 --> a6["Bấm Gửi duyệt"]
+    a6 --> d4{"Đã đếm đủ mọi mặt hàng?"}
+    d4 -->|Chưa| e3["Chặn: 'Còn N mặt hàng chưa nhập số thực tế'<br/>(tránh điều chỉnh nhầm thành 0)"]
+    e3 --> loop
+    d4 -->|Đủ| a7["Chuyển sang PENDING, thông báo quản lý"]
+    a7 --> a8["Quản lý xem danh sách chênh lệch<br/>và tổng giá trị chênh lệch"]
+    a8 --> d5{"Quyết định"}
+    d5 -->|"Từ chối"| a9["Nhập lý do -> REJECTED,<br/>nhân viên đếm lại"]
+    a9 --> stop2(["Kết thúc"])
+    d5 -->|"Duyệt"| tx
+
+    subgraph tx["Trong MỘT giao dịch cơ sở dữ liệu"]
+        direction TB
+        t1["Lọc các dòng CÓ chênh lệch<br/>(dòng khớp thì bỏ qua)"]
+        t1 --> t2["Khóa dòng tồn theo product_id tăng dần"]
+        t2 --> t3["Đặt tồn kho bằng số thực tế"]
+        t3 --> t4["Ghi giao dịch ADJUSTMENT<br/>với lượng bằng đúng phần lệch"]
+        t4 --> t5["Đợt kiểm kê -> COMPLETED, ghi người duyệt"]
+    end
+
+    tx --> a10["Commit, thông báo người lập đợt"]
+    a10 --> stop3(["Kết thúc"])
+
+    note["Giá vốn KHÔNG đổi khi điều chỉnh:<br/>hàng vẫn là hàng cũ,<br/>chỉ số lượng được sửa cho khớp thực tế"]
+    tx --- note
+
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    classDef cmt fill:#fef9c3,stroke:#a16207,stroke-dasharray: 4 3;
+    class e1,e2,e3 err;
+    class note cmt;

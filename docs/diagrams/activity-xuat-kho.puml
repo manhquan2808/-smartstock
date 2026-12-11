@@ -1,0 +1,94 @@
+@startuml activity-xuat-kho
+' Sơ đồ ACTIVITY - luồng xuất kho, nhấn mạnh ba lần kiểm tra tồn
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+title Sơ đồ hoạt động - Xuất kho (ba lần kiểm tra tồn)
+
+|#AliceBlue|Nhân viên kho|
+start
+:Lập phiếu xuất, chọn kho và loại phiếu;
+if (Loại phiếu?) then (Xuất bán)
+  :Chọn khách hàng;
+elseif (Trả nhà cung cấp) then
+  :Chọn nhà cung cấp;
+else (Nội bộ / Hủy)
+  :Ghi lý do;
+endif
+
+:Thêm dòng hàng (tìm hoặc quét mã);
+:Nhập số lượng;
+
+|#LightYellow|Hệ thống|
+note right
+  **LẦN 1: chỉ CẢNH BÁO**
+  Không khóa dòng tồn
+end note
+:Đọc tồn hiện có của từng dòng;
+if (Có dòng vượt tồn?) then (có)
+  :Tô đỏ dòng đó, hiện cảnh báo nêu rõ\ncần bao nhiêu / còn bao nhiêu;
+endif
+
+|#AliceBlue|Nhân viên kho|
+if (Thao tác?) then (Lưu nháp)
+  |#LightYellow|Hệ thống|
+  :Lưu phiếu ở trạng thái Nháp\n(VẪN lưu được dù vượt tồn,\nvì có thể đang chờ lô hàng mới);
+  stop
+else (Gửi duyệt)
+endif
+
+|#LightYellow|Hệ thống|
+note right
+  **LẦN 2: CHẶN**
+  Để quản lý không phải xem
+  phiếu chắc chắn sai
+end note
+:Kiểm tra lại tồn cho mọi dòng;
+if (Đủ tồn?) then (không)
+  :Trả lỗi liệt kê TỪNG sản phẩm thiếu\nkèm số cần và số còn lại;
+  stop
+else (có)
+endif
+
+:Chuyển trạng thái sang Chờ duyệt;
+:Thông báo và gửi email cho quản lý kho;
+
+|#LightGreen|Quản lý kho|
+:Mở phiếu, kiểm tra;
+if (Quyết định?) then (Từ chối)
+  :Nhập lý do;
+  |#LightYellow|Hệ thống|
+  :Chuyển sang Bị từ chối,\nthông báo người lập;
+  stop
+else (Duyệt)
+endif
+
+|#LightYellow|Hệ thống|
+partition "Trong MỘT giao dịch cơ sở dữ liệu" {
+  :Đọc giá vốn hiện tại,\nghi vào từng dòng phiếu;
+  :Sắp xếp theo product_id tăng dần;
+  :Khóa dòng tồn kho (SELECT ... FOR UPDATE);
+  note right
+    **LẦN 3: CHẶN, có tính quyết định**
+    Diễn ra SAU khi khóa dòng nên số liệu
+    so sánh chắc chắn là mới nhất.
+    Nhờ vậy hai phiếu duyệt đồng thời
+    không thể cùng trừ trên tồn đã cũ.
+  end note
+  :Kiểm tra tồn trên số liệu đã khóa;
+
+  if (Đủ tồn?) then (không)
+    :Ném lỗi -> Rollback toàn bộ,\ntrả danh sách sản phẩm thiếu;
+    stop
+  else (có)
+  endif
+
+  :Trừ số lượng khỏi tồn kho;
+  :Ghi giao dịch ISSUE vào sổ kho\n(lượng âm, kèm số dư sau giao dịch);
+  :Chuyển phiếu sang Hoàn tất,\ntính tổng giá trị xuất theo giá vốn;
+}
+:Commit giao dịch;
+:Thông báo cho người lập;
+:Kiểm tra và cảnh báo tồn thấp;
+stop
+@enduml

@@ -1,0 +1,77 @@
+%% So do tong quat cau truc CSDL SmartStock - 22 bang theo 6 nhom
+flowchart LR
+    subgraph G1["Người dùng và bảo mật"]
+        direction TB
+        users["users"]
+        user_warehouses["user_warehouses"]
+        refresh_tokens["refresh_tokens"]
+        password_reset_tokens["password_reset_tokens"]
+    end
+
+    subgraph G2["Kho / chi nhánh"]
+        direction TB
+        warehouses["warehouses"]
+    end
+
+    subgraph G3["Danh mục"]
+        direction TB
+        categories["categories"]
+        units["units"]
+        products["products"]
+        suppliers["suppliers"]
+        customers["customers"]
+    end
+
+    subgraph G4["Lõi tồn kho"]
+        direction TB
+        inventories["inventories"]
+        stock_transactions["stock_transactions"]
+    end
+
+    subgraph G5["Phiếu nghiệp vụ"]
+        direction TB
+        stock_receipts["stock_receipts"]
+        stock_receipt_items["stock_receipt_items"]
+        stock_issues["stock_issues"]
+        stock_issue_items["stock_issue_items"]
+        stocktakes["stocktakes"]
+        stocktake_items["stocktake_items"]
+        document_sequences["document_sequences"]
+    end
+
+    subgraph G6["Hệ thống"]
+        direction TB
+        notifications["notifications"]
+        audit_logs["audit_logs"]
+        app_settings["app_settings"]
+    end
+
+    users --> user_warehouses
+    warehouses --> user_warehouses
+    users --> refresh_tokens
+    users --> password_reset_tokens
+    categories --> products
+    units --> products
+    products --> inventories
+    warehouses --> inventories
+    products --> stock_transactions
+    warehouses --> stock_transactions
+    stock_receipts --> stock_receipt_items
+    stock_issues --> stock_issue_items
+    stocktakes --> stocktake_items
+    products --> stock_receipt_items
+    products --> stock_issue_items
+    products --> stocktake_items
+    warehouses --> stock_receipts
+    warehouses --> stock_issues
+    warehouses --> stocktakes
+    suppliers --> stock_receipts
+    customers --> stock_issues
+    stock_receipts -.->|"ghi sổ khi duyệt"| stock_transactions
+    stock_issues -.->|"ghi sổ khi duyệt"| stock_transactions
+    stocktakes -.->|"ghi sổ khi duyệt"| stock_transactions
+    users --> notifications
+    users --> audit_logs
+
+    classDef core fill:#fff3cd,stroke:#b8860b,stroke-width:2px
+    class inventories,stock_transactions core

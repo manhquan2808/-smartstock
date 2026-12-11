@@ -1,0 +1,41 @@
+%% Use case chi tiết - Nhập kho
+flowchart TB
+    STAFF([STAFF<br/>Nhân viên kho])
+    MANAGER([MANAGER / ADMIN<br/>Người duyệt])
+
+    subgraph NK["Phân hệ Nhập kho"]
+        direction TB
+        A(["Tạo phiếu nhập<br/>(lưu nháp)"])
+        B(["Chọn loại phiếu<br/>PURCHASE (nhập mua) / CUSTOMER_RETURN (khách trả lại) / OTHER (nhập khác)"])
+        C(["Thêm dòng hàng<br/>sản phẩm, SL, đơn giá"])
+        D(["Quét mã vạch để<br/>thêm nhanh sản phẩm"])
+        E(["Sinh mã phiếu<br/>PN-yyyyMMdd-xxx"])
+        F(["Gửi duyệt"])
+        G(["Duyệt phiếu"])
+        H(["Từ chối kèm lý do"])
+        I(["Cập nhật tồn kho<br/>và giá vốn bình quân"])
+        J(["Ghi sổ giao dịch<br/>stock_transactions"])
+        K(["Hủy phiếu đã hoàn tất<br/>kèm lý do"])
+        L(["Ghi giao dịch đảo ngược<br/>REVERSAL"])
+        M(["In phiếu PDF"])
+        N(["Xuất danh sách Excel"])
+    end
+
+    STAFF --> A
+    STAFF --> C
+    STAFF --> F
+    STAFF --> M
+    MANAGER --> G
+    MANAGER --> H
+    MANAGER --> K
+    MANAGER --> N
+
+    A -.->|include| B
+    A -.->|include| E
+    C -.->|extend| D
+    G -.->|include| I
+    I -.->|include| J
+    K -.->|include| L
+
+    classDef actor fill:#dbeafe,stroke:#1d4ed8,stroke-width:2px;
+    class STAFF,MANAGER actor;

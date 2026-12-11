@@ -2,6 +2,13 @@
 # Cấu hình triển khai backend lên Render (gói miễn phí).
 #
 # Cách dùng: trên Render chọn "New +" -> "Blueprint" -> trỏ tới repository này.
+#
+# TÊN DỊCH VỤ: `smartstock-backend-ne2r` khớp với dịch vụ đang chạy thật
+# (https://smartstock-backend-ne2r.onrender.com). Tên `smartstock-backend` đã bị
+# dịch vụ khác chiếm trên Render, nên không dùng lại.
+#
+# PROFILE: `prod,demo`. `prod` bật logging WARN và cookie same-site=none/secure;
+# `demo` chỉ bật bộ sinh dữ liệu mẫu. Chỉ đặt `demo` thì thiếu cấu hình prod.
 # Render đọc file này và tạo sẵn dịch vụ với đúng cấu hình bên dưới.
 #
 # Có thể làm tay thay cho Blueprint:
@@ -21,7 +28,7 @@
 
 services:
   - type: web
-    name: smartstock-backend
+    name: smartstock-backend-ne2r
     runtime: docker
     region: singapore
     plan: free
@@ -32,7 +39,7 @@ services:
 
     envVars:
       - key: SPRING_PROFILES_ACTIVE
-        value: prod
+        value: prod,demo
 
       # ---------- Cơ sở dữ liệu: Aiven for MySQL (gói free) ----------
       # Lấy thông tin kết nối trong trang Overview của service Aiven.

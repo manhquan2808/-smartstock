@@ -1,0 +1,140 @@
+@startuml sequence-lap-va-duyet-phieu-nhap
+' ======================================================================
+' Sơ đồ SEQUENCE - lập và duyệt phiếu nhập kho.
+' Thể hiện đường đi của request qua các lớp: frontend -> controller ->
+' service -> repository -> cơ sở dữ liệu.
+' ======================================================================
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+title Sequence - Lập và duyệt phiếu nhập kho
+
+actor "Nhân viên kho" as staff
+actor "Quản lý kho" as manager
+participant "React\n(DocumentFormPage)" as ui
+participant "StockReceipt\nController" as ctrl
+participant "StockReceipt\nService" as rservice
+participant "DocumentSequence\nService" as seq
+participant "Inventory\nService" as inv
+participant "StockReceipt\nRepository" as repo
+participant "Inventory\nRepository" as invrepo
+database "MySQL" as db
+participant "Document\nNotifier" as notifier
+participant "MailService\n(@Async)" as mail
+
+== 1. Lập phiếu và gửi duyệt ==
+
+staff -> ui : Điền phiếu, bấm "Lưu và gửi duyệt"
+ui -> ctrl : POST /api/stock-receipts?submit=true
+activate ctrl
+
+ctrl -> ctrl : @Valid kiểm tra DTO\n(số lượng > 0, đơn giá >= 0)
+ctrl -> rservice : create(request, submit=true)
+activate rservice
+
+rservice -> rservice : warehouseAccessGuard\n.requireAccess(warehouseId)
+note right: Kiểm tra người dùng\nđược gán kho này
+
+rservice -> rservice : validatePartnerAndReason()
+note right: Ràng buộc đối tác/lý do\ntheo loại phiếu
+
+rservice -> seq : nextCode("PN", documentDate)
+activate seq
+seq -> db : SELECT ... FOR UPDATE\n(document_sequences)
+db --> seq : last_number = 12
+seq -> db : UPDATE last_number = 13
+seq --> rservice : "PN-20261101-013"
+deactivate seq
+note right of seq
+  Giao dịch RIÊNG (REQUIRES_NEW)
+  nên mã không bị cấp trùng
+end note
+
+rservice -> repo : save(receipt)
+repo -> db : INSERT stock_receipts\n+ stock_receipt_items
+rservice -> rservice : submit(id)
+rservice -> repo : save(status = PENDING)
+
+rservice -> notifier : notifyPendingApproval(...)
+activate notifier
+notifier -> db : INSERT notifications\n(cho từng người duyệt)
+notifier -> mail : sendPendingDocumentEmail()
+note right of mail
+  @Async: gửi ở luồng nền.
+  Lỗi SMTP KHÔNG làm
+  rollback nghiệp vụ
+end note
+deactivate notifier
+
+rservice --> ctrl : DocumentDetailResponse
+deactivate rservice
+ctrl --> ui : 201 Created
+deactivate ctrl
+ui --> staff : Hiện "Đã lập và gửi duyệt phiếu PN-..."
+
+== 2. Thông báo realtime tới quản lý ==
+
+notifier -> manager : Sự kiện SSE "notification"
+note right: Chuông thông báo nhảy số\nkhông cần tải lại trang
+
+== 3. Quản lý duyệt phiếu ==
+
+manager -> ui : Bấm "Duyệt"
+ui -> ctrl : PUT /api/stock-receipts/{id}/approve
+activate ctrl
+ctrl -> rservice : approve(id)
+activate rservice
+
+rservice -> rservice : requireApprovalRight()
+note right: Phải là ADMIN/MANAGER\nvà được gán kho của phiếu
+
+rservice -> rservice : Kiểm tra status == PENDING
+
+group Giao dịch cơ sở dữ liệu (@Transactional)
+  rservice -> inv : applyReceipt(movements)
+  activate inv
+
+  inv -> inv : sortByProductId(movements)
+  note right: Chống deadlock:\nmọi nơi khóa cùng thứ tự
+
+  loop với mỗi dòng hàng
+    inv -> invrepo : findForUpdate(productId, warehouseId)
+    invrepo -> db : SELECT ... FOR UPDATE (inventories)
+    db --> invrepo : dòng tồn (đã khóa)
+
+    inv -> inv : calculateWeightedAverageCost()
+    note right
+      giá vốn mới =
+      (tồn cũ x giá vốn cũ + SL nhập x đơn giá)
+      / (tồn cũ + SL nhập)
+    end note
+
+    inv -> invrepo : save(quantity, avgCost mới)
+    invrepo -> db : UPDATE inventories
+
+    inv -> db : INSERT stock_transactions\n(type=RECEIPT, balance_after)
+  end
+
+  inv --> rservice : danh sách giao dịch đã ghi
+  deactivate inv
+
+  rservice -> repo : save(status = COMPLETED,\napprovedBy, approvedAt)
+  repo -> db : UPDATE stock_receipts
+end
+note right of db
+  Commit: tồn kho, giá vốn, sổ giao dịch
+  và trạng thái phiếu cùng thay đổi.
+  Có lỗi -> rollback toàn bộ.
+end note
+
+rservice -> notifier : notifyCreator("Phiếu đã được duyệt")
+rservice -> notifier : checkLowStockAfterChange()
+note right: Nếu tồn <= mức tối thiểu\nthì sinh cảnh báo
+
+rservice --> ctrl : DocumentDetailResponse (COMPLETED)
+deactivate rservice
+ctrl --> ui : 200 OK
+deactivate ctrl
+ui --> manager : "Đã duyệt phiếu. Tồn kho đã cập nhật."
+@enduml

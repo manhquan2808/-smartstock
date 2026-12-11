@@ -1,0 +1,48 @@
+%% Sơ đồ hoạt động - Nhập kho
+flowchart TB
+    start(["Bắt đầu"]) --> a1["Nhân viên: chọn Nhập kho -> Tạo phiếu"]
+    a1 --> a2["Chọn kho, loại phiếu, ngày, đối tác"]
+    a2 --> a3["Thêm dòng hàng: sản phẩm, số lượng, đơn giá"]
+    a3 --> d1{"Phiếu có ít nhất<br/>một dòng hàng?"}
+    d1 -->|Không| e1["Chặn: 'Phiếu phải có ít nhất một dòng hàng'"]
+    e1 --> a3
+    d1 -->|Có| d2{"Số lượng > 0 và<br/>đơn giá >= 0?"}
+    d2 -->|Không| e2["Chặn: báo lỗi từng dòng sai"]
+    e2 --> a3
+    d2 -->|Có| d3{"Loại phiếu PURCHASE (nhập mua)<br/>đã chọn nhà cung cấp?"}
+    d3 -->|Chưa| e3["Chặn: "Phiếu nhập mua phải chọn nhà cung cấp""]
+    e3 --> a2
+    d3 -->|Rồi| a4["Hệ thống: sinh mã PN-yyyyMMdd-xxx<br/>(khóa dòng document_sequences)"]
+    a4 --> a5["Lưu phiếu, trạng thái DRAFT"]
+    a5 --> d4{"Người dùng chọn?"}
+    d4 -->|"Lưu nháp"| stop1(["Kết thúc - có thể sửa tiếp"])
+    d4 -->|"Gửi duyệt"| a6["Chuyển sang PENDING"]
+    a6 --> a7["Thông báo trong web + email cho người duyệt"]
+    a7 --> a8["Quản lý: mở phiếu, xem chi tiết"]
+    a8 --> d5{"Quyết định"}
+    d5 -->|"Từ chối"| a9["Nhập lý do từ chối"]
+    a9 --> a10["Chuyển sang REJECTED,<br/>thông báo người lập"]
+    a10 --> stop2(["Kết thúc - nhân viên sửa và gửi lại"])
+    d5 -->|"Duyệt"| tx
+
+    subgraph tx["Trong MỘT giao dịch cơ sở dữ liệu (@Transactional)"]
+        direction TB
+        t1["Sắp dòng hàng theo product_id tăng dần<br/>(chống deadlock)"]
+        t1 --> t2["Khóa dòng tồn: SELECT ... FOR UPDATE"]
+        t2 --> t3["Tính giá vốn bình quân gia quyền:<br/>(tồn cũ x giá vốn cũ + SL nhập x đơn giá)<br/>/ (tồn cũ + SL nhập)"]
+        t3 --> t4["Cộng tồn kho, cập nhật giá vốn"]
+        t4 --> t5["INSERT stock_transactions<br/>type=RECEIPT, balance_after"]
+        t5 --> t6["Chuyển phiếu sang COMPLETED,<br/>ghi người duyệt và thời điểm"]
+    end
+
+    tx --> a11["Commit: tồn, giá vốn, sổ giao dịch,<br/>trạng thái phiếu cùng thay đổi"]
+    a11 --> a12["Thông báo người lập: 'Phiếu đã được duyệt'"]
+    a12 --> d6{"Tồn sau nhập vẫn<br/><= mức tối thiểu?"}
+    d6 -->|Có| a13["Giữ cảnh báo tồn thấp"]
+    d6 -->|Không| a14["Xóa cảnh báo tồn thấp nếu có"]
+    a13 --> stop3(["Kết thúc"])
+    a14 --> stop3
+
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    classDef sys fill:#fef9c3,stroke:#a16207;
+    class e1,e2,e3 err;

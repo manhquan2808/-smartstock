@@ -1,0 +1,56 @@
+@startuml use-case-chi-tiet-nhap-kho
+' Sơ đồ use case chi tiết - phân hệ NHẬP KHO
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+left to right direction
+title Use case chi tiết - Phân hệ nhập kho
+
+actor "Nhân viên kho" as staff
+actor "Quản lý kho" as manager
+
+rectangle "Phân hệ nhập kho" {
+  usecase "Lập phiếu nhập" as create
+  usecase "Chọn loại phiếu\n(mua / khách trả / khác)" as type
+  usecase "Thêm dòng hàng" as addLine
+  usecase "Tìm sản phẩm\ntheo mã, tên" as search
+  usecase "Quét mã vạch" as scan
+  usecase "Sửa phiếu nháp" as edit
+  usecase "Xóa phiếu nháp" as delete
+  usecase "Gửi duyệt" as submit
+  usecase "Duyệt phiếu" as approve
+  usecase "Từ chối phiếu\n(kèm lý do)" as reject
+  usecase "Hủy phiếu hoàn tất\n(kèm lý do)" as cancel
+  usecase "In phiếu PDF" as print
+  usecase "Cộng tồn kho" as addStock
+  usecase "Tính giá vốn\nbình quân gia quyền" as avgCost
+  usecase "Ghi sổ giao dịch kho" as writeTx
+  usecase "Ghi giao dịch\nđảo ngược" as reverse
+}
+
+staff --> create
+staff --> edit
+staff --> delete
+staff --> submit
+staff --> print
+manager --> approve
+manager --> reject
+manager --> cancel
+manager --> print
+
+create ..> type : <<include>>
+create ..> addLine : <<include>>
+addLine ..> search : <<include>>
+addLine ..> scan : <<extend>>
+
+approve ..> addStock : <<include>>
+approve ..> avgCost : <<include>>
+approve ..> writeTx : <<include>>
+cancel ..> reverse : <<include>>
+
+note bottom of avgCost
+  giá vốn mới =
+  (tồn cũ x giá vốn cũ + SL nhập x đơn giá)
+  / (tồn cũ + SL nhập)
+end note
+@enduml

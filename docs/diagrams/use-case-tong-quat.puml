@@ -1,0 +1,94 @@
+@startuml use-case-tong-quat
+' ======================================================================
+' Sơ đồ USE CASE TỔNG QUÁT - SmartStock
+'
+' Xuất ảnh PNG:
+'   java -jar plantuml.jar docs/diagrams/use-case-tong-quat.puml
+' Hoặc dùng extension "PlantUML" của VS Code, nhấn Alt+D để xem trước.
+' ======================================================================
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam actorStyle awesome
+skinparam packageStyle rectangle
+left to right direction
+title Sơ đồ use case tổng quát - Hệ thống quản lý kho SmartStock
+
+actor "Nhân viên kho\n(STAFF)" as staff
+actor "Quản lý kho\n(MANAGER)" as manager
+actor "Quản trị hệ thống\n(ADMIN)" as admin
+actor "Hệ thống\n(hẹn giờ)" as system
+
+' Kế thừa tác nhân: quản lý có mọi quyền của nhân viên, quản trị có mọi quyền của quản lý
+manager --|> staff
+admin --|> manager
+
+rectangle "SmartStock" {
+
+  package "Xác thực" {
+    usecase "UC01\nĐăng nhập" as UC01
+    usecase "UC02\nQuên và đặt lại\nmật khẩu" as UC02
+  }
+
+  package "Danh mục" {
+    usecase "UC03\nQuản lý người dùng" as UC03
+    usecase "UC04\nQuản lý danh mục\nsản phẩm" as UC04
+  }
+
+  package "Nghiệp vụ kho" {
+    usecase "UC05\nLập phiếu nhập kho" as UC05
+    usecase "UC06\nDuyệt phiếu nhập" as UC06
+    usecase "UC07\nLập phiếu xuất kho" as UC07
+    usecase "UC08\nDuyệt phiếu xuất" as UC08
+    usecase "UC09\nHủy phiếu\nđã hoàn tất" as UC09
+    usecase "UC10\nThực hiện\nkiểm kê kho" as UC10
+    usecase "UC11\nDuyệt kết quả\nkiểm kê" as UC11
+    usecase "UC14\nQuét mã vạch\nchọn sản phẩm" as UC14
+  }
+
+  package "Báo cáo" {
+    usecase "UC12\nXem báo cáo\nnhập - xuất - tồn" as UC12
+    usecase "UC13\nXem gợi ý\nnhập hàng" as UC13
+    usecase "UC15\nGửi email\nbáo cáo tồn thấp" as UC15
+  }
+}
+
+staff --> UC01
+staff --> UC02
+staff --> UC05
+staff --> UC07
+staff --> UC10
+
+manager --> UC04
+manager --> UC06
+manager --> UC08
+manager --> UC09
+manager --> UC11
+manager --> UC12
+manager --> UC13
+
+admin --> UC03
+
+system --> UC15
+
+' Quét mã là bước tùy chọn trong lúc lập phiếu và kiểm kê
+UC05 ..> UC14 : <<extend>>
+UC07 ..> UC14 : <<extend>>
+UC10 ..> UC14 : <<extend>>
+
+note right of UC06
+  Đây là bước DUY NHẤT
+  làm tăng tồn kho
+end note
+
+note right of UC08
+  Kiểm tra lại tồn sau khi
+  khóa dòng -> không thể
+  xuất vượt tồn
+end note
+
+note bottom of UC09
+  Không sửa phiếu cũ,
+  mà ghi giao dịch đảo ngược
+end note
+@enduml

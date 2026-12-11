@@ -1,0 +1,101 @@
+@startuml activity-nhap-kho
+' Sơ đồ ACTIVITY - luồng nhập kho từ lúc lập phiếu tới khi tồn kho thay đổi
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+title Sơ đồ hoạt động - Nhập kho
+
+|#AliceBlue|Nhân viên kho|
+start
+:Chọn Phiếu nhập kho -> Lập phiếu mới;
+:Chọn kho, loại phiếu, ngày chứng từ;
+
+if (Loại phiếu?) then (Nhập mua)
+  :Chọn nhà cung cấp;
+elseif (Khách trả lại) then
+  :Chọn khách hàng;
+else (Nhập khác)
+  :Ghi lý do nhập;
+endif
+
+repeat
+  if (Cách thêm hàng?) then (Quét mã vạch)
+    :Quét mã bằng camera\nhoặc máy quét USB;
+    |#LightYellow|Hệ thống|
+    :Tra sản phẩm theo mã vạch\n(không khớp thì thử mã SKU);
+    if (Sản phẩm đã có trên phiếu?) then (có)
+      :Tăng số lượng dòng đó;
+    else (chưa)
+      :Thêm dòng mới,\nđiền sẵn giá nhập tham chiếu;
+    endif
+    |#AliceBlue|Nhân viên kho|
+  else (Tìm bằng tay)
+    :Tìm theo mã SKU hoặc tên;
+    :Chọn sản phẩm từ danh sách;
+  endif
+  :Nhập số lượng và đơn giá;
+  |#LightYellow|Hệ thống|
+  :Tính thành tiền dòng\nvà tổng tiền phiếu;
+  |#AliceBlue|Nhân viên kho|
+repeat while (Thêm dòng nữa?) is (có) not (không)
+
+:Bấm Lưu nháp hoặc Lưu và gửi duyệt;
+
+|#LightYellow|Hệ thống|
+:Kiểm tra ràng buộc nghiệp vụ;
+if (Dữ liệu hợp lệ?) then (không)
+  :Hiện lỗi cạnh từng ô nhập;
+  stop
+else (có)
+endif
+
+:Sinh mã phiếu PN-yyyyMMdd-xxx\n(khóa dòng bộ đếm);
+:Lưu phiếu ở trạng thái Nháp;
+:Ghi nhật ký hoạt động;
+
+if (Người dùng chọn gửi duyệt?) then (không)
+  :Kết thúc, phiếu ở trạng thái Nháp\n(tồn kho CHƯA đổi);
+  stop
+else (có)
+endif
+
+:Chuyển trạng thái sang Chờ duyệt;
+:Gửi thông báo realtime (SSE)\nvà email cho quản lý kho;
+
+|#LightGreen|Quản lý kho|
+:Nhận thông báo, mở phiếu;
+:Kiểm tra thông tin và các dòng hàng;
+
+if (Quyết định?) then (Từ chối)
+  :Nhập lý do từ chối;
+  |#LightYellow|Hệ thống|
+  :Chuyển trạng thái sang Bị từ chối,\nlưu lý do, thông báo người lập;
+  stop
+else (Duyệt)
+endif
+
+|#LightYellow|Hệ thống|
+partition "Trong MỘT giao dịch cơ sở dữ liệu" {
+  :Sắp xếp các dòng theo product_id tăng dần\n(chống deadlock);
+  :Khóa dòng tồn kho (SELECT ... FOR UPDATE);
+  :Cộng số lượng vào tồn kho;
+  :Tính lại giá vốn bình quân gia quyền;
+  :Ghi một dòng vào stock_transactions\ncho mỗi dòng phiếu;
+  :Chuyển trạng thái phiếu sang Hoàn tất,\nghi người duyệt và thời điểm;
+}
+
+if (Có lỗi trong giao dịch?) then (có)
+  :Rollback toàn bộ\n(tồn kho và phiếu đều không đổi);
+  stop
+else (không)
+endif
+
+:Commit giao dịch;
+:Thông báo cho người lập phiếu;
+:Kiểm tra tồn thấp của các sản phẩm vừa biến động;
+if (Có sản phẩm dưới mức tối thiểu?) then (có)
+  :Sinh cảnh báo tồn thấp cho quản lý;
+endif
+:Ghi nhật ký hoạt động;
+stop
+@enduml

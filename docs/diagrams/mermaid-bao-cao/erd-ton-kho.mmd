@@ -1,0 +1,40 @@
+%% ERD chi tiet - Ton kho va so giao dich
+erDiagram
+    products {
+        BIGINT id PK
+        VARCHAR sku UK
+        VARCHAR name
+        DECIMAL min_stock "18,3 - mức tồn tối thiểu"
+    }
+    warehouses {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+    }
+    inventories {
+        BIGINT id PK
+        BIGINT product_id FK "UK cùng warehouse_id"
+        BIGINT warehouse_id FK
+        DECIMAL quantity "18,3 - CHECK >= 0"
+        DECIMAL avg_cost "18,2 - giá vốn bình quân"
+        BIGINT version "khóa lạc quan @Version"
+    }
+    stock_transactions {
+        BIGINT id PK
+        BIGINT product_id FK
+        BIGINT warehouse_id FK
+        VARCHAR type "RECEIPT|ISSUE|ADJUSTMENT|REVERSAL"
+        VARCHAR ref_type "RECEIPT|ISSUE|STOCKTAKE"
+        BIGINT ref_id "id phiếu gốc"
+        VARCHAR ref_code "mã phiếu gốc"
+        DECIMAL quantity_change "18,3 - âm khi xuất"
+        DECIMAL unit_cost "18,2"
+        DECIMAL balance_after "18,3 - tồn sau giao dịch"
+        DATETIME transaction_date
+        BIGINT created_by
+    }
+
+products ||--o{ inventories : "có tồn tại"
+warehouses ||--o{ inventories : "chứa"
+products ||--o{ stock_transactions : "phát sinh"
+warehouses ||--o{ stock_transactions : "ghi nhận"

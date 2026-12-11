@@ -1,0 +1,45 @@
+%% Use case chi tiết - Xuất kho
+flowchart TB
+    STAFF([STAFF<br/>Nhân viên kho])
+    MANAGER([MANAGER / ADMIN<br/>Người duyệt])
+
+    subgraph XK["Phân hệ Xuất kho"]
+        direction TB
+        A(["Tạo phiếu xuất<br/>(lưu nháp)"])
+        B(["Chọn loại phiếu<br/>SALE (xuất bán) / SUPPLIER_RETURN (trả NCC) / INTERNAL (dùng nội bộ) / DISPOSAL (xuất hủy)"])
+        C(["Thêm dòng hàng<br/>sản phẩm, số lượng"])
+        D(["Quét mã vạch để<br/>thêm nhanh sản phẩm"])
+        E(["Xem tồn khả dụng<br/>ngay khi nhập dòng"])
+        F(["Gửi duyệt"])
+        G(["Duyệt phiếu"])
+        H(["Từ chối kèm lý do"])
+        I(["Kiểm tra tồn kho<br/>(khóa dòng)"])
+        J(["Trừ tồn kho theo giá vốn"])
+        K(["Ghi sổ giao dịch<br/>stock_transactions"])
+        X(["Báo lỗi không đủ tồn<br/>kèm danh sách thiếu"])
+        L(["Hủy phiếu đã hoàn tất<br/>kèm lý do"])
+        M(["Ghi giao dịch đảo ngược<br/>REVERSAL"])
+        N(["In phiếu PDF"])
+    end
+
+    STAFF --> A
+    STAFF --> C
+    STAFF --> F
+    STAFF --> N
+    MANAGER --> G
+    MANAGER --> H
+    MANAGER --> L
+
+    A -.->|include| B
+    C -.->|include| E
+    C -.->|extend| D
+    G -.->|include| I
+    I -.->|include| J
+    J -.->|include| K
+    I -.->|"extend (khi tồn không đủ)"| X
+    L -.->|include| M
+
+    classDef actor fill:#dbeafe,stroke:#1d4ed8,stroke-width:2px;
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    class STAFF,MANAGER actor;
+    class X err;

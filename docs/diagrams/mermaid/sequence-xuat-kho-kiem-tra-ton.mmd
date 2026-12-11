@@ -1,0 +1,51 @@
+%% Sequence - Xuất kho và cơ chế chặn xuất vượt tồn
+sequenceDiagram
+    autonumber
+    actor MgrA as Quản lý A
+    actor MgrB as Quản lý B
+    participant SvcA as StockIssueService<br/>(luồng A)
+    participant SvcB as StockIssueService<br/>(luồng B)
+    participant Inv as Inventory<br/>Service
+    participant DB as MySQL<br/>(inventories)
+
+    Note over MgrA, DB: Tồn hiện tại = 100. Phiếu A xuất 60, phiếu B xuất 60.<br/>Tổng 120 > 100. Hai quản lý bấm Duyệt gần như cùng lúc.
+
+    rect rgb(240, 253, 244)
+    Note over MgrA, DB: Luồng A bắt đầu trước một nhịp
+    MgrA->>SvcA: approve(phiếu A)
+    SvcA->>Inv: applyIssue([60])
+    Inv->>DB: BEGIN
+    Inv->>DB: SELECT ... FOR UPDATE<br/>WHERE product_id=1 AND warehouse_id=1
+    DB-->>Inv: quantity = 100 (dòng bị KHÓA)
+    end
+
+    rect rgb(254, 242, 242)
+    Note over MgrB, DB: Luồng B tới sau, bị chặn ngay ở bước khóa
+    MgrB->>SvcB: approve(phiếu B)
+    SvcB->>Inv: applyIssue([60])
+    Inv->>DB: SELECT ... FOR UPDATE (cùng dòng)
+    Note right of DB: Luồng B PHẢI CHỜ.<br/>Cơ sở dữ liệu giữ yêu cầu này<br/>tới khi luồng A commit.
+    end
+
+    rect rgb(240, 253, 244)
+    Note over Inv, DB: Luồng A kiểm tra và trừ tồn
+    Inv->>Inv: Kiểm tra 100 >= 60 -> ĐỦ
+    Inv->>DB: UPDATE inventories SET quantity = 40
+    Inv->>DB: INSERT stock_transactions (-60, balance_after = 40)
+    SvcA->>SvcA: status = COMPLETED
+    Inv->>DB: COMMIT
+    Note right of DB: Khóa được giải phóng
+    Inv-->>SvcA: thành công
+    SvcA-->>MgrA: "Đã duyệt. Tồn kho đã cập nhật."
+    end
+
+    rect rgb(254, 242, 242)
+    Note over Inv, DB: Luồng B chạy tiếp, đọc số tồn ĐÃ CẬP NHẬT
+    DB-->>Inv: quantity = 40 (không còn là 100)
+    Inv->>Inv: Kiểm tra 40 >= 60 -> THIẾU
+    Inv->>Inv: throw InsufficientStockException<br/>(sku, cần 60, còn 40)
+    Inv->>DB: ROLLBACK
+    SvcB-->>MgrB: HTTP 400 "Không đủ tồn kho để xuất:<br/>SP0001 cần 60 nhưng chỉ còn 40"
+    end
+
+    Note over MgrA, DB: Kết quả: đúng 1 phiếu thành công, tồn cuối = 40, không bao giờ âm.<br/>Điểm then chốt: kiểm tra tồn SAU khi khóa dòng.<br/>Test tự động: ConcurrentIssueIntegrationTest.haiPhieuXuatVuotTon_chiMotThanhCong

@@ -1,0 +1,32 @@
+%% Hoat dong kiem ke - phan 1: tao dot kiem ke va dem hang
+flowchart TB
+    start(["Bắt đầu"]) --> a1["Quản lý: tạo đợt kiểm kê<br/>(chọn kho, ngày, phạm vi)"]
+    a1 --> d1{"Kho đang có đợt<br/>kiểm kê chưa hoàn tất?"}
+    d1 -->|Có| e1["Chặn: 'Kho này đang có một đợt<br/>kiểm kê chưa hoàn tất'"]
+    e1 --> stop1(["Kết thúc"])
+    d1 -->|Không| d2{"Kho có sản phẩm nào?"}
+    d2 -->|Không| e2["Chặn: 'Kho chưa có sản phẩm nào để kiểm kê'"]
+    e2 --> stop1
+    d2 -->|Có| a2["Chụp lại số tồn hệ thống và giá vốn<br/>của từng sản phẩm"]
+    a2 --> a3["Sinh mã KK-yyyyMMdd-xxx,<br/>tạo một dòng cho mỗi sản phẩm"]
+    a3 --> loop
+
+    subgraph loop["Nhân viên đếm hàng thực tế"]
+        direction TB
+        l1["Tới vị trí hàng trong kho"]
+        l1 --> l2{"Tìm sản phẩm bằng?"}
+        l2 -->|"Quét mã vạch"| l3["Hệ thống tô sáng và cuộn tới đúng dòng"]
+        l2 -->|"Cuộn danh sách"| l4["Chọn dòng thủ công"]
+        l3 --> l5["Đếm và nhập số lượng thực tế"]
+        l4 --> l5
+        l5 --> l6["Hệ thống tính chênh lệch = thực tế - hệ thống<br/>và giá trị chênh lệch theo giá vốn"]
+        l6 --> l7{"Còn mặt hàng chưa đếm?"}
+        l7 -->|Có| l1
+    end
+
+    loop --> next(["Tiếp phần 2: gửi duyệt và điều chỉnh tồn"])
+
+    classDef err fill:#fee2e2,stroke:#b91c1c;
+    classDef nxt fill:#dbeafe,stroke:#1d4ed8;
+    class e1,e2 err;
+    class next nxt;

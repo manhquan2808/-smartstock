@@ -1,0 +1,93 @@
+@startuml activity-kiem-ke
+' Sơ đồ ACTIVITY - luồng kiểm kê kho
+!theme plain
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+title Sơ đồ hoạt động - Kiểm kê kho
+
+|#LightGreen|Quản lý kho|
+start
+:Chọn Kiểm kê kho -> Tạo đợt kiểm kê;
+:Chọn kho, ngày kiểm kê,\nphạm vi (toàn bộ hoặc theo loại hàng);
+
+|#LightYellow|Hệ thống|
+if (Kho đang có đợt kiểm kê chưa hoàn tất?) then (có)
+  :Chặn: "Kho này đang có một đợt\nkiểm kê chưa hoàn tất";
+  stop
+else (không)
+endif
+
+if (Kho có sản phẩm nào không?) then (không)
+  :Chặn: "Kho chưa có sản phẩm\nnào để kiểm kê";
+  stop
+else (có)
+endif
+
+:Chụp lại số tồn hệ thống\nvà giá vốn của từng sản phẩm;
+:Sinh mã KK-yyyyMMdd-xxx;
+:Tạo một dòng kiểm kê cho mỗi sản phẩm\n(số thực tế để trống);
+
+|#AliceBlue|Nhân viên kho|
+repeat
+  :Đi tới vị trí hàng trong kho;
+  if (Tìm sản phẩm?) then (Quét mã)
+    :Quét mã vạch trên bao bì;
+    |#LightYellow|Hệ thống|
+    :Tô sáng và cuộn tới\nđúng dòng sản phẩm;
+    |#AliceBlue|Nhân viên kho|
+  else (Cuộn danh sách)
+  endif
+  :Đếm hàng thực tế;
+  :Nhập số lượng thực tế vào dòng;
+  |#LightYellow|Hệ thống|
+  :Tính chênh lệch = thực tế - hệ thống;
+  :Tính giá trị chênh lệch theo giá vốn;
+  |#AliceBlue|Nhân viên kho|
+repeat while (Còn mặt hàng chưa đếm?) is (có) not (hết)
+
+:Bấm Lưu số đếm;
+|#LightYellow|Hệ thống|
+:Lưu số thực tế (có thể lưu nhiều lần);
+
+if (Có phiếu nhập/xuất hoàn tất\nsau khi tạo đợt?) then (có)
+  :Hiện cảnh báo kèm mã các phiếu đó\n(số tồn đã chụp không còn khớp);
+endif
+
+|#AliceBlue|Nhân viên kho|
+:Bấm Gửi duyệt;
+|#LightYellow|Hệ thống|
+if (Đã đếm đủ mọi mặt hàng?) then (chưa)
+  :Chặn: "Còn N mặt hàng chưa nhập số thực tế"\n(tránh điều chỉnh nhầm thành 0);
+  stop
+else (đủ)
+endif
+:Chuyển sang Chờ duyệt,\nthông báo cho quản lý;
+
+|#LightGreen|Quản lý kho|
+:Xem danh sách chênh lệch\nvà tổng giá trị chênh lệch;
+if (Quyết định?) then (Từ chối)
+  :Nhập lý do từ chối;
+  |#LightYellow|Hệ thống|
+  :Chuyển sang Bị từ chối\nđể nhân viên đếm lại;
+  stop
+else (Duyệt)
+endif
+
+|#LightYellow|Hệ thống|
+partition "Trong MỘT giao dịch cơ sở dữ liệu" {
+  :Lọc các dòng CÓ chênh lệch\n(dòng khớp thì bỏ qua);
+  :Khóa dòng tồn theo product_id tăng dần;
+  :Đặt tồn kho bằng số thực tế;
+  :Ghi giao dịch ADJUSTMENT\nvới lượng bằng đúng phần lệch;
+  :Chuyển đợt sang Hoàn tất,\nghi người duyệt;
+}
+:Commit giao dịch;
+:Thông báo cho người lập đợt kiểm kê;
+stop
+
+note right
+  Giá vốn KHÔNG đổi khi điều chỉnh:
+  hàng vẫn là hàng cũ, chỉ số lượng
+  được sửa cho khớp thực tế
+end note
+@enduml
